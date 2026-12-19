@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "ReadingDays.h"
 
@@ -15,8 +17,8 @@ constexpr size_t HISTORY_WEEKS = 18;
 constexpr size_t HISTORY_DAYS = HISTORY_WEEKS * 7;
 
 struct Summary {
-  uint32_t today = 0;     // local day number (days since 1970-01-01)
-  uint32_t startDay = 0;  // Monday HISTORY_WEEKS - 1 weeks before this week's Monday
+  uint32_t today = 0;                   // local day number (days since 1970-01-01)
+  uint32_t startDay = 0;                // Monday HISTORY_WEEKS - 1 weeks before this week's Monday
   uint16_t seconds[HISTORY_DAYS] = {};  // seconds read, index = day - startDay
   uint32_t hourSeconds[24] = {};        // all-time, by local hour of the session's end
   uint32_t sessions = 0;
@@ -43,5 +45,27 @@ struct YearSummary {
 };
 // Reads the whole log once; year 0 means the current year.
 bool loadYear(int64_t nowEpoch, int year, YearSummary& out);
+
+// One device's whole log. Other devices' logs arrive through CrossPoint Sync and
+// are kept in their own file; load() and loadYear() add them to this device's.
+struct DaySeconds {
+  uint32_t day = 0;
+  uint32_t seconds = 0;
+};
+constexpr size_t DAY_PARTS = 4;  // morning, afternoon, evening, night
+struct DeviceLog {
+  std::string id;
+  uint32_t sessions = 0;
+  uint32_t totalSeconds = 0;
+  uint32_t partSeconds[DAY_PARTS] = {};
+  std::vector<DaySeconds> days;  // sorted
+};
+// This device's log; false when nothing has been read on it.
+bool loadOwn(DeviceLog& out);
+std::vector<DeviceLog> loadOthers();
+bool saveOthers(const std::vector<DeviceLog>& others);
+// Takes over the totals and the days given, keeping days not mentioned. Returns
+// whether anything changed.
+bool mergeDevice(std::vector<DeviceLog>& others, DeviceLog&& update);
 
 }  // namespace readinglog

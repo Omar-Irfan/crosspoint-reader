@@ -89,6 +89,8 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   void ensureEpubLoaded();
   void saveProgressAndReturn(int spineIndex, int page);
   void returnToReader();
+  // Tells automatic sync that this place is now the same here and on the server.
+  void noteAgreement(const std::string& remote, const CrossPointPosition& position) const;
 
   // The UiAppHost app hosts the interactive states (SHOWING_RESULT compare
   // rows and the NO_REMOTE_PROGRESS upload prompt) so they get themed

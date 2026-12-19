@@ -5,6 +5,8 @@
 #include <Logging.h>
 #include <SecureHttpClient.h>
 
+#include <new>
+#include <optional>
 #include <string>
 
 #include "KOReaderCredentialStore.h"
@@ -52,7 +54,22 @@ bool insufficientHeap() {
   }
   return false;
 }
+// Set while a KOReaderSyncSession lives: requests share its connection.
+freeink::SecureHttpClient* session = nullptr;
 }  // namespace
+
+KOReaderSyncSession::KOReaderSyncSession() {
+  if (session) return;
+  client.setInsecure();
+  session = &client;
+  owner = true;
+}
+
+KOReaderSyncSession::~KOReaderSyncSession() {
+  if (!owner) return;
+  client.end();
+  session = nullptr;
+}
 
 KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
   lastHttpCode = 0;
@@ -139,7 +156,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   LOG_DBG("KOSync", "Getting progress: %s (heap: %u)", url.c_str(), (unsigned)ESP.getFreeHeap());
   if (insufficientHeap()) return LOW_MEMORY;
 
-  freeink::SecureHttpClient http;
+  std::optional<freeink::SecureHttpClient> local;
+  if (!session) local.emplace();
+  freeink::SecureHttpClient& http = session ? *session : *local;
   http.setInsecure();
   if (!http.begin(url)) {
     LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
@@ -153,7 +172,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   LOG_DBG("KOSync", "Get progress response: %d", httpCode);
 
   if (httpCode <= 0) {
-    http.end();
+    if (!session) http.end();
     return NETWORK_ERROR;
   }
 
@@ -162,14 +181,14 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   // object instead). Map it to the same graceful no-remote-progress path as
   // 404 rather than falling through to SERVER_ERROR — see issue #2876.
   if (httpCode == 204) {
-    http.end();
+    if (!session) http.end();
     return NOT_FOUND;
   }
 
   if (httpCode >= 200 && httpCode < 300) {
     JsonDocument doc;
     const DeserializationError error = deserializeJson(doc, http.getString().c_str());
-    http.end();
+    if (!session) http.end();
 
     if (error) {
       LOG_ERR("KOSync", "JSON parse failed: %s", error.c_str());
@@ -206,7 +225,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
     return OK;
   }
 
-  http.end();
+  if (!session) http.end();
   if (httpCode == 401) return AUTH_FAILED;
   if (httpCode == 404) return NOT_FOUND;
   return SERVER_ERROR;
@@ -273,7 +292,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
 
   LOG_DBG("KOSync", "Request body: %s", body.c_str());
 
-  freeink::SecureHttpClient http;
+  std::optional<freeink::SecureHttpClient> local;
+  if (!session) local.emplace();
+  freeink::SecureHttpClient& http = session ? *session : *local;
   http.setInsecure();
   if (!http.begin(url)) {
     LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
@@ -283,7 +304,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   applyAuthHeaders(http);
   http.addHeader("Content-Type", "application/json");
   const int httpCode = http.sendRequest("PUT", body);
-  http.end();
+  if (!session) http.end();
   lastHttpCode = httpCode;
 
   LOG_DBG("KOSync", "Update progress response: %d", httpCode);
@@ -296,6 +317,24 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   if (httpCode >= 200 && httpCode < 300) return OK;
   if (httpCode == 401) return AUTH_FAILED;
   return SERVER_ERROR;
+}
+
+int KOReaderSyncClient::request(const char* method, const std::string& path, const std::string& body,
+                                std::string& response) {
+  if (!KOREADER_STORE.hasCredentials() || insufficientHeap()) return 0;
+  std::optional<freeink::SecureHttpClient> local;
+  if (!session) local.emplace();
+  freeink::SecureHttpClient& http = session ? *session : *local;
+  http.setInsecure();
+  if (!http.begin(KOREADER_STORE.getBaseUrl() + path)) return 0;
+  applyCustomHeaders(http);
+  applyAuthHeaders(http);
+  if (!body.empty()) http.addHeader("Content-Type", "application/json");
+  const int httpCode = body.empty() ? http.GET() : http.sendRequest(method, body);
+  if (httpCode >= 200 && httpCode < 300) response = http.getString().c_str();
+  if (!session) http.end();
+  LOG_DBG("KOSync", "%s %s: %d", method, path.c_str(), httpCode);
+  return httpCode;
 }
 
 const char* KOReaderSyncClient::errorString(Error error) {

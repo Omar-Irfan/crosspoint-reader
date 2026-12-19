@@ -89,18 +89,24 @@ def inject_version(env):
     branch = get_git_branch(project_dir)
     short_sha = get_git_short_sha(project_dir)
     version_string = f'{base_version}-dev-{branch}-{short_sha}'
+    # Release number for automatic updates from the fork: releases are tagged ar-<N>.
+    build_number = run_git_value(project_dir, ['rev-list', '--count', 'HEAD'], 'commit count')
+    if not build_number.isdigit():
+        build_number = '0'
 
     def add_version(build_env, node):
         # Only these translation units depend on Git metadata. Keep library and
         # reader objects reusable when the branch or commit changes.
-        if b'CROSSPOINT_VERSION' not in node.srcnode().get_contents():
+        contents = node.srcnode().get_contents()
+        if b'CROSSPOINT_VERSION' not in contents and b'ARABIC_BUILD' not in contents:
             return node
         version_env = build_env.Clone()
-        version_env.Append(CPPDEFINES=[('CROSSPOINT_VERSION', f'\\"{version_string}\\"')])
+        version_env.Append(CPPDEFINES=[('CROSSPOINT_VERSION', f'\\"{version_string}\\"'),
+                                       ('ARABIC_BUILD', build_number)])
         return version_env.Object(node)
 
     env.AddBuildMiddleware(add_version)
-    print(f'CrossPoint build version: {version_string}')
+    print(f'CrossPoint build version: {version_string} (ar-{build_number})')
 
 
 # PlatformIO/SCons entry point — Import and env are SCons builtins injected at runtime.
