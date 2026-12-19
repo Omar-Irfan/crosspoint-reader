@@ -16,7 +16,7 @@ constexpr const char* MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul
 constexpr const char* DAY_LETTERS[] = {"M", "T", "W", "T", "F", "S", "S"};
 constexpr uint32_t MIN_PEAK_DATA_SECONDS = 3 * 3600;
 constexpr float DEG = 3.14159265f / 180.0f;
-// ponytail: weekday, day-letter, dial and bar labels are English, like MONTHS; translate if a UI language needs it.
+// ponytail: day letters and hour labels are English, like MONTHS; translate if a UI language needs it.
 
 int hour12(const int hour) { return hour % 12 == 0 ? 12 : hour % 12; }
 
@@ -310,8 +310,8 @@ int readingStreak(const readinglog::Summary& summary) {
 }
 }  // namespace
 
-void drawRosette(const GfxRenderer& renderer, const int cx, const int cy, const int innerRadius,
-                 const int outerRadius, const readinglog::Summary& summary) {
+void drawRosette(const GfxRenderer& renderer, const int cx, const int cy, const int innerRadius, const int outerRadius,
+                 const readinglog::Summary& summary) {
   const uint32_t maxHour = std::max<uint32_t>(1, *std::max_element(summary.hourSeconds, summary.hourSeconds + 24));
   const int reach = outerRadius - innerRadius;
   for (int h = 0; h < 24; ++h) {

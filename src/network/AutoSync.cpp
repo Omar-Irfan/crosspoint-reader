@@ -1,4 +1,4 @@
-#include "AutoSync.h"
+#include "network/AutoSync.h"
 
 #include <ArduinoJson.h>
 #include <BlePageTurner.h>
@@ -15,6 +15,7 @@
 #include <cmath>
 #include <vector>
 
+#include "AutoSync.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
 #include "ProgressMapper.h"
@@ -347,7 +348,7 @@ std::optional<KOReaderProgress> takeResult(const std::string& bookPath) {
 
 void startWakeSync() {
 #if defined(BOARD_HAS_PSRAM) || defined(SIMULATOR)
-  if (running || !enabled() || !wake.empty()) return;
+  if (running || !enabled() || !wake.empty() || bleturner::holdsHeap()) return;
   for (const auto& book : RECENT_BOOKS.getBooks()) wake.push_back(Fetched{book.path});
   job = Job{};
   if (!prepareWifi()) {

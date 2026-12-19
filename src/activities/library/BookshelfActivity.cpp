@@ -8,6 +8,7 @@
 #include <I18n.h>
 #include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <unordered_set>
@@ -29,6 +30,8 @@ void BookshelfActivity::onEnter() {
   RenderLock lock(*this);
   Activity::onEnter();
   loadBooks();
+  coversPage = 0;
+  makeCovers(0);
   // Launched from Home with Confirm still down: ignore that release.
   confirmHeld = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   requestUpdate(true);
@@ -71,6 +74,35 @@ void BookshelfActivity::loadBooks() {
   index.close();
 }
 
+// Covers are made here, on the loop task, never while drawing: opening an EPUB is too
+// big for the render stack. Each book is tried once per visit.
+void BookshelfActivity::makeCovers(const int page) {
+  const int height = coverHeight();
+  const int last = std::min(slotCount(), (page + 1) * PER_PAGE);
+  for (int slot = page * PER_PAGE; slot < last; slot++) {
+    Book& book = books[slot];
+    if (!book.thumb.empty() || book.noCover || !FsHelpers::hasEpubExtension(book.path)) continue;
+    auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
+    if (!epub) {
+      LOG_ERR("SHELF", "OOM: cover EPUB");
+      return;
+    }
+    std::string thumb = epub->getThumbBmpPath(height);
+    if (!Storage.exists(thumb.c_str())) {
+      if (epub->load(false, true)) {
+        epub->generateThumbBmp(height);
+      } else {
+        epub->generateThumbBmpFromSource(height);
+      }
+    }
+    if (Storage.exists(thumb.c_str())) {
+      book.thumb = std::move(thumb);
+    } else {
+      book.noCover = true;
+    }
+  }
+}
+
 void BookshelfActivity::move(const int delta) {
   const int count = slotCount();
   if (count == 0) return;
@@ -95,6 +127,14 @@ void BookshelfActivity::loop() {
   navigator.onPressAndContinuous({MappedInputManager::Button::Right}, [this] { move(1); });
   navigator.onPressAndContinuous({MappedInputManager::Button::Up}, [this] { move(-COLUMNS); });
   navigator.onPressAndContinuous({MappedInputManager::Button::Down}, [this] { move(COLUMNS); });
+  if (const int page = selected / PER_PAGE; page != coversPage) {
+    coversPage = page;
+    {
+      RenderLock lock(*this);  // render reads book.thumb
+      makeCovers(page);
+    }
+    requestUpdate();
+  }
 }
 
 void BookshelfActivity::drawSlot(const int slot, const int x, const int y, const int w, const int h,
@@ -107,20 +147,9 @@ void BookshelfActivity::drawSlot(const int slot, const int x, const int y, const
   const Book& book = books[slot];
   const Rect coverRect{x + pad, y + pad, w - 2 * pad, coverHeight};
   bool drawn = false;
-  if (FsHelpers::hasReflowableBookExtension(book.path)) {
-    Epub epub(book.path, "/.crosspoint");
-    const std::string thumb = epub.getThumbBmpPath(coverHeight);
-    if (!Storage.exists(thumb.c_str())) {
-      // First visit: make the thumb once; it stays in the book's cache.
-      const bool cached = epub.load(false, true);
-      if (cached) {
-        epub.generateThumbBmp(coverHeight);
-      } else {
-        epub.generateThumbBmpFromSource(coverHeight);
-      }
-    }
+  if (!book.thumb.empty()) {
     HalFile file;
-    if (Storage.openFileForRead("SHELF", thumb, file)) {
+    if (Storage.openFileForRead("SHELF", book.thumb, file)) {
       Bitmap bitmap(file);
       if (bitmap.parseHeaders() == BmpReaderError::Ok) {
         const int cw = std::min(bitmap.getWidth(), coverRect.width);
@@ -137,14 +166,34 @@ void BookshelfActivity::drawSlot(const int slot, const int x, const int y, const
     // No cover: a plain card with the title on it.
     renderer.fillRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, 8, Color::White);
     renderer.drawRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, 2, 8, true);
-    UITheme::drawCenteredWrappedText(renderer,
-                                     Rect{coverRect.x + 8, coverRect.y + 8, coverRect.width - 16, coverRect.height - 16},
-                                     UI_10_FONT_ID, book.title.c_str(), 5, true, EpdFontFamily::BOLD);
+    UITheme::drawCenteredWrappedText(
+        renderer, Rect{coverRect.x + 8, coverRect.y + 8, coverRect.width - 16, coverRect.height - 16}, UI_10_FONT_ID,
+        book.title.c_str(), 5, true, EpdFontFamily::BOLD);
   }
   const std::string label = renderer.truncatedText(UI_10_FONT_ID, book.title.c_str(), labelW);
   const int lw = renderer.getTextWidth(UI_10_FONT_ID, label.c_str());
   renderer.drawText(UI_10_FONT_ID, x + (w - lw) / 2, labelY, label.c_str(), ink);
 }
+
+namespace {
+struct ShelfLayout {
+  int left, top, slotW, slotH, coverHeight;
+};
+ShelfLayout shelfLayout(const GfxRenderer& renderer, const int columns, const int rows) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const Rect content = UITheme::getContentArea(renderer);
+  const int left = content.x + metrics.contentSidePadding;
+  const int width = content.width - 2 * metrics.contentSidePadding;
+  const int top = metrics.topPadding + metrics.headerHeight + 4;
+  const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - 8;
+  const int slotW = (width - gap * (columns - 1)) / columns;
+  const int slotH = (bottom - top - gap * (rows - 1)) / rows;
+  const int coverHeight = slotH - 2 * pad - 6 - renderer.getLineHeight(UI_10_FONT_ID);
+  return {left, top, slotW, slotH, coverHeight};
+}
+}  // namespace
+
+int BookshelfActivity::coverHeight() const { return shelfLayout(renderer, COLUMNS, ROWS).coverHeight; }
 
 void BookshelfActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
@@ -159,14 +208,7 @@ void BookshelfActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
                  tr(STR_LIBRARY), pages > 1 ? subtitle : nullptr);
 
-  const int left = content.x + metrics.contentSidePadding;
-  const int width = content.width - 2 * metrics.contentSidePadding;
-  const int top = metrics.topPadding + metrics.headerHeight + 4;
-  const int bottom = pageHeight - metrics.buttonHintsHeight - 8;
-  const int slotW = (width - gap * (COLUMNS - 1)) / COLUMNS;
-  const int slotH = (bottom - top - gap * (ROWS - 1)) / ROWS;
-  const int labelH = renderer.getLineHeight(UI_10_FONT_ID);
-  const int coverHeight = slotH - 2 * pad - 6 - labelH;
+  const auto [left, top, slotW, slotH, coverHeight] = shelfLayout(renderer, COLUMNS, ROWS);
 
   if (books.empty()) {
     UITheme::drawCenteredText(renderer, content, UI_12_FONT_ID, pageHeight / 2, tr(STR_LIBRARY_EMPTY));
@@ -175,8 +217,8 @@ void BookshelfActivity::render(RenderLock&&) {
   const int last = std::min(slotCount(), first + PER_PAGE);
   for (int slot = first; slot < last; slot++) {
     const int i = slot - first;
-    drawSlot(slot, left + (i % COLUMNS) * (slotW + gap), top + (i / COLUMNS) * (slotH + gap), slotW, slotH,
-             coverHeight, slot == selected);
+    drawSlot(slot, left + (i % COLUMNS) * (slotW + gap), top + (i / COLUMNS) * (slotH + gap), slotW, slotH, coverHeight,
+             slot == selected);
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OPEN), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));

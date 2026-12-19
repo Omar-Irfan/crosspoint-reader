@@ -103,6 +103,8 @@ int OtaUpdater::currentBuild() { return ARABIC_BUILD; }
 
 bool OtaUpdater::isUpdateNewer() const {
   if (!updateAvailable || latestVersion.compare(0, 3, "ar-") != 0) return false;
+  // A build without its number would take every release, again at every sleep.
+  if (currentBuild() <= 0) return false;
   return atoi(latestVersion.c_str() + 3) > currentBuild();
 }
 

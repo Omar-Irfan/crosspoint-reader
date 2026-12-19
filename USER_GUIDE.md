@@ -236,6 +236,8 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "Lyra" - The new theme for Crosspoint featuring rounded elements and menu icons
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "RoundedRaff" - A rounded theme with additional visual styling
+  - "Cover Grid" - Recent books as a grid of covers on the **[Home Screen](#31-home-screen)** (boards with PSRAM; elsewhere it falls back to Lyra)
+  - "Tiles" (default) - Large boxed tiles with line icons throughout; the Library becomes a shelf of covers, recently opened books first
 
 - **Sunlight Fading Fix**: Configure whether to enable a software-fix for the issue where white X4 models may fade when used in direct sunlight:
   
@@ -335,6 +337,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 - **Bluetooth Page Turner** (**Settings → Connectivity**): Enable Bluetooth, then open **Scan for Remotes** to connect a page turner. **Paired Remotes** lists saved remotes; selecting a row marked **Forget** removes it. Once connected, open **Map Buttons**, choose a page, chapter, Confirm, Back, reader menu, or clipping action, and press the remote button within 15 seconds. Release the button within 15 seconds: a hold of at least 0.7 seconds is mapped separately from its tap. If the remote never reports a release, learning waits 15 seconds and saves the press as a tap. Hold Confirm on an action, or long-press its row, to clear it. Back cancels learning or returns to the Bluetooth menu. Mapping is optional: without custom mappings, the default remote controls remain available. Each button gesture maps to one action; assigning it again replaces its previous action. Confirm and Back act like the device buttons while reading and in the reader list menu. Next/Previous Page navigate items while a reader menu is open and turn pages when it is closed. Bluetooth can also be toggled from the reader list menu or the toolbar’s **More** menu.
 
 - **CrossPoint Sync**: Settings for syncing book progress with CrossPoint Sync or a compatible KOSync server. **Smart sync** is the default for new configurations and auto-resolves simple push/pull decisions. Existing credential files retain **Ask every time** when migrated; you can switch Sync Behavior at any time if you prefer manual confirmation.
+  - **Automatic Sync** (on by default) needs no button: when the device wakes it fetches the places of your recent books and your reading time in the background, and when it sleeps it sends them. Opening a book never waits for it. The first time, a book moves silently to the further place ("Moved to your latest place"); if both devices moved since they last agreed, you are asked: **Go to that place** or **Stay here**. Reading time from every device is added together.
 
 - **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
 
@@ -344,7 +347,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 - **Refresh Library** (**Settings → Library**): Rescan the SD card for books while preserving the arrival history of books already in the index.
 
-- **Check for updates**: Check for Crosspoint firmware updates over Wi-Fi. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, which is updated over USB.
+- **Check for updates**: Check for firmware updates over Wi-Fi. This build takes only releases of its own fork (tagged `ar-<number>`) with a higher number than its own. With **Automatic Sync** on and Wi-Fi saved, it also checks at every wake and installs a newer release by itself at the next sleep, when the battery is at 30% or more. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, which is updated over USB.
 
 - **Plugins** (**Settings → Connectivity**): Enable or disable SD-card plugins. Clean installs start disabled; upgrades with existing plugins are kept enabled automatically. Disabling plugins leaves all plugin files on the SD card but stops plugin discovery and execution until they are enabled again.
   - Enabling plugins immediately adds **Plugins** to the Home screen, even when no plugins are installed yet. Sideloaded SD-card plugins work without Plugin Hub.
@@ -555,13 +558,11 @@ The sleep screen is always [Reading Activity](#371-reading-activity).
 
 #### 3.7.1 Reading Activity
 
-The **Reading Activity** sleep screen shows your reading history so you can see your habit at a glance:
+The **Reading Activity** sleep screen draws your reading history inside the outline of the na'l (the Prophet's sandal):
 
-- A 24-hour dial (midnight on top) with one spoke per hour, as long as the time you read in it, next to today's reading time, your reader type (Early bird, Daytime reader, Evening reader or Night owl) and your busiest two hours.
-- This week, Monday to Sunday, as bars with the minutes read each day; today is black.
-- An 18-week grid, one square per day, one column per week (Monday on top), with today outlined and a Less/More key. Shades are relative to your typical day (the median of the days you read): light is under half of it, black is 1.5 times it or more. Until you have read on 7 days, fixed thresholds are used (under 15 minutes, 15 to 44, 45 or more).
-- One fact that changes each day: best week, longest day, this week against last week, days read in the last 30, this month, or average session.
-- Your current book with its progress.
+- In the head, a rosette with one petal per hour of the day (midnight on top), filled by how much you read in that hour, with today's reading time at its centre.
+- In the waist, this week from Monday to Sunday as seven circles (black on the days you read, a double ring on today), this week's total, your streak of days in a row, and your favourite reading time (your busiest two hours).
+- In the foot, the last 8 weeks as stars, one per day, one column per week (Monday on top), today ringed. A dot is a day without reading; the star fills in as the day gets longer, against your typical day (the median of the days you read). Until you have read on 7 days, fixed thresholds are used (under 15 minutes, 15 to 44, 45 or more).
 
 Reading time counts only while you turn pages. It follows your own pace: a page that takes more than three times your typical page (kept between 2 and 5 minutes) counts as one typical page, and the page open when you leave the book or the device sleeps counts at most one typical page. Your pace is remembered between sessions. Time is saved when you leave the book or the device sleeps, so the screen includes the session you just finished. It needs the clock: connect to Wi-Fi once (File Transfer does this) and check the timezone under Settings > System > Clock. Until something is recorded the screen says your reading will appear there.
 
