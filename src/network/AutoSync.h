@@ -56,6 +56,9 @@ void stop();
 // Sends unsent places. Returns false when the power button asked to wake
 // again, in which case the caller restarts instead of sleeping.
 bool sendBeforeSleep(GfxRenderer& renderer);
+// True when the last sendBeforeSleep brought another device's reading time, which
+// the sleep screen (drawn before it) does not show yet.
+bool readingTimeArrivedAtSleep();
 
 // Upload payload shared with the manual sync screen. epub may be null.
 KOReaderProgress makeUpload(const std::string& documentHash, const std::string& bookPath, Epub* epub,

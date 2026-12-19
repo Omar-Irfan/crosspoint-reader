@@ -27,6 +27,7 @@ struct Job {
 // fetch: also download. Without it the job is active only when time is unsent.
 Job prepare(bool fetch);
 void run(Job& job);
-void finish(Job& job);
+// Returns true when another device's reading time arrived and was saved.
+bool finish(Job& job);
 
 }  // namespace readingtimesync

@@ -165,12 +165,13 @@ void run(Job& job) {
   if (code < 200 || code >= 300 || job.fetched.size() > MAX_RESPONSE) job.fetched.clear();
 }
 
-void finish(Job& job) {
-  if (!job.active) return;
+bool finish(Job& job) {
+  if (!job.active) return false;
   job.active = false;
   State state = loadState();
-  if (state.id.empty()) return;
+  if (state.id.empty()) return false;
   bool changed = false;
+  bool othersSaved = false;
   if (job.uploaded) {
     state.sentSessions = job.sessions;
     state.sentDay = job.lastDay;
@@ -207,10 +208,12 @@ void finish(Job& job) {
       // Until another device has answered once, keep asking for everything.
       if (!others.empty() && (replace || !firstAnswer)) state.until = doc["until"] | state.until;
       changed = true;
+      othersSaved = updated;
       if (updated) LOG_INF(TAG, "Reading time of %u other device(s) updated", static_cast<unsigned>(received.size()));
     }
   }
   if (changed && !saveState(state)) LOG_ERR(TAG, "Could not save the reading time state");
+  return othersSaved;
 }
 
 }  // namespace readingtimesync

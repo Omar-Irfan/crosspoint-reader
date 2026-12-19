@@ -42,6 +42,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "activities/boot_sleep/SleepActivity.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -494,6 +495,13 @@ void enterDeepSleep(bool fromTimeout = false) {
   if (!autosync::sendBeforeSleep(renderer)) {
     armSilentReboot(APP_STATE.lastSleepFromReader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME);
     ESP.restart();
+  }
+  // The screen went up before the sync; show reading time another device sent since wake.
+  if (autosync::readingTimeArrivedAtSleep() &&
+      SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::READING_ACTIVITY) {
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    redrawReadingActivitySleepScreen(renderer);
+    if (isQuickResumeSleep) saveSleepFrameBuffer();
   }
 
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.

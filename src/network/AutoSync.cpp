@@ -381,7 +381,12 @@ void stop() {
   readingtimesync::finish(job.readingTime);
 }
 
+bool sleepReadingTimeArrived = false;
+
+bool readingTimeArrivedAtSleep() { return sleepReadingTimeArrived; }
+
 bool sendBeforeSleep(GfxRenderer& renderer) {
+  sleepReadingTimeArrived = false;
   stop();
   if (!enabled()) return true;
   auto books = loadPending();
@@ -392,7 +397,8 @@ bool sendBeforeSleep(GfxRenderer& renderer) {
   // offer every recent book; prepareSend skips the ones the server already agrees with.
   for (const auto& book : RECENT_BOOKS.getBooks()) addUnique(books, book.path);
   job = Job{};
-  job.readingTime = readingtimesync::prepare(false);
+  // Fetch too: another device may have read since this one woke.
+  job.readingTime = readingtimesync::prepare(true);
   for (const auto& path : books) {
     if (auto send = prepareSend(path, renderer)) job.sends.push_back(std::move(*send));
   }
@@ -436,7 +442,7 @@ bool sendBeforeSleep(GfxRenderer& renderer) {
   LOG_INF(TAG, "Sent %u place(s), %u waiting", static_cast<unsigned>(job.sends.size() - books.size()),
           static_cast<unsigned>(books.size()));
   savePending(books);
-  readingtimesync::finish(job.readingTime);
+  sleepReadingTimeArrived = readingtimesync::finish(job.readingTime);
   return !wake;
 }
 
