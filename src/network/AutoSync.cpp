@@ -61,6 +61,9 @@ struct Job {
   KOReaderProgress remote{};
   KOReaderSyncClient::Error result = KOReaderSyncClient::NETWORK_ERROR;
 };
+// Set by the sync task once network time is in; read by the main task.
+std::atomic<bool> clockSynced{false};
+
 Job job;
 std::atomic<bool> running{false};
 std::atomic<bool> cancelled{false};
@@ -183,6 +186,8 @@ void runJob() {
       if (!cancelled) readingtimesync::run(job.readingTime);
     }  // the sync connection closes before the updater opens its own
 #if !defined(SIMULATOR)
+    // The RTC is only set by hand otherwise, so a clock that came wrong stays wrong.
+    if (!cancelled && job.checkUpdate && trustedtime::syncNow(3000)) clockSynced = true;
     if (!cancelled) runUpdate();
 #endif
   }
@@ -382,6 +387,8 @@ void stop() {
 }
 
 bool sleepReadingTimeArrived = false;
+
+bool takeClockSynced() { return clockSynced.exchange(false); }
 
 bool readingTimeArrivedAtSleep() { return sleepReadingTimeArrived; }
 
