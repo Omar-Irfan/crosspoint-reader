@@ -159,7 +159,9 @@ class EpubReaderActivity final : public ReaderActivity {
   bool makeRoomForChapterBuild();
   static constexpr uint32_t BUILD_ROOM_WAIT_MS = 5000;
   static constexpr uint32_t BUILD_ROOM_STEP_MS = 50;
-  bool inputOverPage() const override { return overlay != Overlay::None || ReaderActivity::inputOverPage(); }
+  bool inputOverPage() const override {
+    return overlay != Overlay::None || syncPopup.isActive() || ReaderActivity::inputOverPage();
+  }
   // "Connecting Bluetooth…" or "Bluetooth failed" in place of the status bar title.
   mutable LinkNoteTitle linkNoteTitle;
   static constexpr size_t RENDER_MIN_FREE_HEAP = 24 * 1024;
@@ -215,6 +217,21 @@ class EpubReaderActivity final : public ReaderActivity {
   void openClippings();
   void applyProgressChange(const ProgressChangeResult& progress);
   bool launchKOReaderSync();
+
+  // Automatic place sync (network/AutoSync.h). The check starts once a page is
+  // up and never holds input; a newer place is applied, or asked about when
+  // this device has moved too.
+  static constexpr unsigned long SYNC_CHECK_DELAY_MS = 400;
+  bool openedWithoutProgress = false;
+  // Spine and page when the check began; leaving it means the reader moved.
+  std::optional<SavedPosition> syncCheckedFrom;
+  // Server progress string to record as agreed once the current page is saved.
+  std::string pendingAgreement;
+  OptionPopup syncPopup;
+  bool syncPopupDrawn = false;
+  void pollAutoSync();
+  void goToSyncedPlace(const CrossPointPosition& place, const std::string& remote);
+  void recordPendingAgreement();
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);
   void loadCachedBookmarks();

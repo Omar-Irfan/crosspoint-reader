@@ -58,6 +58,7 @@
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AutoSync.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/ScreenshotUtil.h"
@@ -326,6 +327,9 @@ bool EpubReaderActivity::loadBook() {
       LOG_DBG("ERS", "Opened for first time, navigating to text reference at index %d", textSpineIndex);
     }
   }
+
+  openedWithoutProgress = !progressLoaded;
+  autosync::noteOpened(bookPath);
 
   loadLinkStack();
   loadCachedBookmarks();
@@ -758,6 +762,10 @@ void EpubReaderActivity::loop() {
     finish();
     return;
   }
+  if (syncPopup.isActive()) {
+    syncPopup.handleInput(mappedInput, [this] { requestUpdate(); });
+    return;
+  }
 
   rememberBookOnceRendered();
 
@@ -807,6 +815,11 @@ void EpubReaderActivity::loop() {
 
   const bool atEndOfBook = currentSpineIndex > 0 && currentSpineIndex >= epub->getSpineItemsCount();
   clearEndOfBookOptionsIfNeeded();
+
+  if (!atEndOfBook && overlay == Overlay::None && !anyButtonPressed()) {
+    pollAutoSync();
+    if (syncPopup.isActive()) return;
+  }
 
   if (SETTINGS.removeReadBooksFromRecents) {
     if (atEndOfBook && !recentsEntryRemoved) {
@@ -1654,7 +1667,119 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     loadFailurePopup.processRender(renderer, mappedInput);
     return;
   }
+  if (syncPopup.isActive() && syncPopupDrawn) {
+    syncPopup.processRender(renderer, mappedInput);
+    return;
+  }
   ReaderActivity::render(std::move(lock));
+}
+
+void EpubReaderActivity::goToSyncedPlace(const CrossPointPosition& place, const std::string& remote) {
+  ProgressChangeResult change;
+  change.spineIndex = place.spineIndex;
+  change.page = place.pageNumber;
+  change.totalPages = place.totalPages;
+  change.hasVisibleTextOffset = place.hasVisibleTextOffset;
+  change.visibleTextOffset = place.visibleTextOffset;
+  {
+    RenderLock lock;
+    pendingAgreement = remote;
+    showClippingMessage = true;
+    clippingMessage = StrId::STR_SYNC_MOVED;
+    clippingMessageTime = millis();
+  }
+  applyProgressChange(change);
+}
+
+// Runs where the page and its offset are final, so the recorded place is the
+// start of the page actually shown.
+void EpubReaderActivity::recordPendingAgreement() {
+  if (pendingAgreement.empty() || !currentPageVisibleOffset || pendingOffsetJump) return;
+  autosync::saveAgreement(epub->getCachePath(), bookPath,
+                          {pendingAgreement, currentSpineIndex, *currentPageVisibleOffset});
+  pendingAgreement.clear();
+}
+
+void EpubReaderActivity::pollAutoSync() {
+  if (!acceptsRemoteInput() || lastRenderCompleteMs == 0 || millis() - lastRenderCompleteMs < SYNC_CHECK_DELAY_MS) {
+    return;
+  }
+  RenderLock lock(RenderLock::Mode::Try);
+  // Mapping a place borrows the framebuffer, which a chapter build also uses.
+  if (!lock.ownsLock() || !section || section->isBuilding()) return;
+
+  if (!syncCheckedFrom) syncCheckedFrom = SavedPosition{currentSpineIndex, section->currentPage};
+  autosync::startCheck(bookPath);
+  const auto remote = autosync::takeResult(bookPath);
+  if (!remote) return;
+
+  const auto agreed = autosync::loadAgreement(epub->getCachePath(), bookPath);
+  if (agreed && agreed->remote == remote->progress) return;  // no other device has moved
+
+  const CrossPointPosition here = getCurrentPosition();
+  CrossPointPosition there;
+  {
+    GfxRenderer::FrameBufferLoan loan(renderer);
+    there = ProgressMapper::toCrossPoint(epub, {remote->progress, remote->percentage}, renderer, here.spineIndex,
+                                         here.totalPages);
+    if (!there.hasVisibleTextOffset && remote->position) {
+      const bool sameXPath = remote->position->xpath == remote->progress;
+      if (const auto mapped = ProgressMapper::fromRichPosition(epub, *remote->position, renderer, sameXPath)) {
+        there = *mapped;
+      }
+    }
+  }
+  pageBufferStale = true;
+  requestUpdate();
+  if (there.spineIndex < 0 || there.spineIndex >= epub->getSpineItemsCount()) return;
+
+  const auto onThisPage = [&](const int spineIndex, const uint32_t offset) {
+    return spineIndex == currentSpineIndex && section->getPageForVisibleTextOffset(offset) == section->currentPage;
+  };
+  if (there.hasVisibleTextOffset ? onThisPage(there.spineIndex, there.visibleTextOffset)
+                                 : there.spineIndex == here.spineIndex && there.pageNumber == here.pageNumber) {
+    pendingAgreement = remote->progress;
+    return;
+  }
+
+  // First sync of this book: nothing to judge "moved" by, so the further place wins, silently.
+  const bool further = there.spineIndex != here.spineIndex ? there.spineIndex > here.spineIndex
+                       : there.hasVisibleTextOffset && here.hasVisibleTextOffset
+                           ? there.visibleTextOffset > here.visibleTextOffset
+                           : there.pageNumber > here.pageNumber;
+  if (!agreed && !further) {
+    lock.unlock();
+    autosync::Agreement kept;  // this device's place goes to the server at the next sleep
+    kept.remote = remote->progress;
+    autosync::saveAgreement(epub->getCachePath(), bookPath, kept);
+    return;
+  }
+  const bool unmoved = agreed ? onThisPage(agreed->spineIndex, agreed->offset) : true;
+  const int tocIndex = epub->getTocIndexForSpineIndex(there.spineIndex);
+  std::string where = tocIndex >= 0 ? epub->getTocItem(tocIndex).title : "";
+  lock.unlock();
+
+  if (unmoved) {
+    LOG_INF("ERS", "Another device read on; moving to spine %d", there.spineIndex);
+    goToSyncedPlace(there, remote->progress);
+    return;
+  }
+  if (!where.empty()) where += " - ";
+  where += std::to_string(static_cast<int>(remote->percentage * 100.0f + 0.5f)) + "%";
+  const char* options[] = {tr(STR_SYNC_GO_THERE), tr(STR_SYNC_STAY)};
+  syncPopupDrawn = false;
+  syncPopup.showMessage(tr(STR_SYNC_OTHER_PLACE), where.c_str(), options, 2, 0,
+                        [this, there, progress = remote->progress, agreed](const int choice) {
+                          if (choice == 0) {
+                            goToSyncedPlace(there, progress);
+                            return;
+                          }
+                          // Seen and declined: this device's place is sent at the next sleep.
+                          autosync::Agreement declined = agreed.value_or(autosync::Agreement{});
+                          declined.remote = progress;
+                          autosync::saveAgreement(epub->getCachePath(), bookPath, declined);
+                        });
+  requestUpdate();
 }
 
 bool EpubReaderActivity::remoteShortcut(const bool readerMenu) {
@@ -2038,6 +2163,8 @@ void EpubReaderActivity::renderBook() {
     }
   }
 
+  recordPendingAgreement();
+
   showPendingSyncSaveError();
 
   if (pendingScreenshot) {
@@ -2067,6 +2194,11 @@ void EpubReaderActivity::renderBook() {
   }
 
   pageBufferStale = false;  // the page is back in the framebuffer
+
+  if (syncPopup.isActive()) {
+    syncPopup.processRender(renderer, mappedInput);
+    syncPopupDrawn = true;
+  }
 
   // Toolbar menu: overlay the toolbar / panel on top of the freshly rendered page.
   if (overlay != Overlay::None && usesToolbarMenu()) {

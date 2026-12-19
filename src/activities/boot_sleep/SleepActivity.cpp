@@ -27,13 +27,10 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "RecentBooksStore.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "images/BadrLabsLogo.h"
 #include "images/MoonIcon.h"
-#include "util/BookProgress.h"
 #include "util/ReadingActivityView.h"
 
 namespace {
@@ -832,19 +829,8 @@ void SleepActivity::renderCustomSleepScreen() const {
 // Sleep screens paint with kSleepClean (after the white clean in onEnter): HALF, not
 // the multi-flash GC waveform (0xF7) that FULL_REFRESH selects (#2471's blinking
 // complaint), except on Metalio.
-void SleepActivity::renderDefaultSleepScreen() const {
-  const bool dark = SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::LIGHT;
-
-  renderer.clearScreen();
-  drawBadrLabsLogo(renderer, dark);
-
-  // Make sleep screen dark unless light is selected in settings
-  if (dark) {
-    renderer.invertScreen();
-  }
-
-  renderer.displayBuffer(kSleepClean);
-}
+// Every fallback (no custom image, no cover) lands on Reading Activity, the fork's only sleep screen.
+void SleepActivity::renderDefaultSleepScreen() const { renderReadingActivitySleepScreen(); }
 
 void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool preserveBackground) const {
   const auto pageWidth = renderer.getScreenWidth();
@@ -1139,9 +1125,9 @@ void SleepActivity::renderBlankSleepScreen() const {
   renderer.displayBuffer(kSleepClean);
 }
 
-// Reading Activity: the 18-week grid on top, today and the last week in plain
-// numbers, when you read most, and the book you are in. Always light on dark
-// text so the shades stay readable.
+// Reading Activity: today and a 24-hour dial of when you read on top, this week's
+// days as bars, the 18-week grid shaded against your typical day, a fact that
+// changes daily, and the book you are in. Always dark on light so the shades stay readable.
 void SleepActivity::renderReadingActivitySleepScreen() const {
   using namespace readingview;
   renderer.clearScreen();
@@ -1157,42 +1143,7 @@ void SleepActivity::renderReadingActivitySleepScreen() const {
     return;
   }
 
-  drawGrid(renderer, (width - GRID_WIDTH) / 2, 150, summary);
-
-  char duration[32];
-  char line[96];
-  formatDuration(summary.seconds[summary.today - summary.startDay], duration, sizeof(duration));
-  renderer.drawCenteredText(UI_10_FONT_ID, 395, tr(STR_TODAY));
-  renderer.drawCenteredText(UI_12_FONT_ID, 430, duration, true, EpdFontFamily::BOLD);
-
-  int daysRead = 0;
-  const uint32_t weekSeconds = lastSevenDays(summary, daysRead);
-  formatDuration(weekSeconds, duration, sizeof(duration));
-  snprintf(line, sizeof(line), "%s: %d %s, %s", tr(STR_LAST_7_DAYS), daysRead, tr(STR_DAYS_READ), duration);
-  renderer.drawCenteredText(UI_10_FONT_ID, 500, line);
-
-  char peak[32];
-  formatPeakHours(summary, peak, sizeof(peak));
-  if (peak[0] != '\0') {
-    renderer.drawLine(60, 560, width - 60, 560, true);
-    snprintf(line, sizeof(line), "%s: %s", tr(STR_MOST_READING), peak);
-    renderer.drawCenteredText(UI_10_FONT_ID, 590, line);
-  }
-
-  const auto& recent = RECENT_BOOKS.getBooks();
-  if (!recent.empty()) {
-    const std::string title = renderer.truncatedText(UI_12_FONT_ID, recent.front().title.c_str(), width - 80);
-    renderer.drawCenteredText(UI_12_FONT_ID, 680, title.c_str());
-    const int percent = loadBookProgress(recent.front().path);
-    if (percent >= 0) {
-      const int barLeft = 60;
-      const int barWidth = width - 120;
-      renderer.drawRect(barLeft, 735, barWidth, 12, true);
-      renderer.fillRect(barLeft, 735, barWidth * std::min(percent, 100) / 100, 12, true);
-      snprintf(line, sizeof(line), "%d%%", percent);
-      renderer.drawCenteredText(UI_10_FONT_ID, 757, line);
-    }
-  }
+  drawNalaynScreen(renderer, summary);
 
   renderer.displayBuffer(kSleepClean);
 }

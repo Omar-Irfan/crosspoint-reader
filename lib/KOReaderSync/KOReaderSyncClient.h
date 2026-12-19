@@ -1,4 +1,7 @@
 #pragma once
+
+#include <SecureHttpClient.h>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -70,6 +73,20 @@ struct KOReaderProgress {
  *   x-auth-user: username
  *   x-auth-key: MD5 hash of password
  */
+// While one lives, getProgress/updateProgress/request reuse a single connection
+// instead of a TLS handshake each. Use from one task only.
+class KOReaderSyncSession {
+ public:
+  KOReaderSyncSession();
+  ~KOReaderSyncSession();
+  KOReaderSyncSession(const KOReaderSyncSession&) = delete;
+  KOReaderSyncSession& operator=(const KOReaderSyncSession&) = delete;
+
+ private:
+  freeink::SecureHttpClient client;  // lives where the session does: keep it on a task stack
+  bool owner = false;
+};
+
 class KOReaderSyncClient {
  public:
   enum Error {
@@ -112,6 +129,12 @@ class KOReaderSyncClient {
    * @return OK on success, error code on failure
    */
   static Error updateProgress(const KOReaderProgress& progress);
+
+  /**
+   * Authenticated JSON request to another endpoint of the same server.
+   * @return HTTP status, 0 or less when no answer came back
+   */
+  static int request(const char* method, const std::string& path, const std::string& body, std::string& response);
 
   /**
    * Get human-readable error message.

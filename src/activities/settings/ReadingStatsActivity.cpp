@@ -49,71 +49,14 @@ void ReadingStatsActivity::render(RenderLock&&) {
   const int width = renderer.getScreenWidth();
   const int left = metrics.contentSidePadding;
   const int right = width - metrics.contentSidePadding;
+  constexpr int gap = 12;
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, tr(STR_READING_ACTIVITY));
-  int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing * 2;
+  int y = metrics.topPadding + metrics.headerHeight + 4;
 
   if (!summary.valid) {
     renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2 - 10, tr(STR_NO_READING_YET));
   } else {
-    // Hours per week, oldest on the left; the current week is solid.
-    renderer.drawText(UI_10_FONT_ID, left, y, tr(STR_LAST_12_WEEKS));
-    y += renderer.getLineHeight(UI_10_FONT_ID) + metrics.verticalSpacing;
-    uint32_t weekSeconds[WEEKS_SHOWN] = {};
-    uint32_t maxWeek = 1;
-    for (size_t i = 0; i < WEEKS_SHOWN; ++i) {
-      const size_t week = readinglog::HISTORY_WEEKS - WEEKS_SHOWN + i;
-      for (size_t d = 0; d < 7; ++d) weekSeconds[i] += summary.seconds[week * 7 + d];
-      maxWeek = std::max(maxWeek, weekSeconds[i]);
-    }
-    const int chartHeight = 140;
-    const int slot = (right - left) / static_cast<int>(WEEKS_SHOWN);
-    for (size_t i = 0; i < WEEKS_SHOWN; ++i) {
-      const int h = static_cast<int>(static_cast<uint64_t>(weekSeconds[i]) * chartHeight / maxWeek);
-      const int x = left + static_cast<int>(i) * slot;
-      if (i + 1 == WEEKS_SHOWN) {
-        renderer.fillRect(x, y + chartHeight - h, slot - 6, h, true);
-      } else {
-        renderer.fillRectDither(x, y + chartHeight - h, slot - 6, h, DarkGray);
-      }
-    }
-    renderer.drawLine(left, y + chartHeight, right, y + chartHeight, true);
-    y += chartHeight + metrics.verticalSpacing * 3;
-
-    // When you read: four parts of the day, longest bar in black.
-    renderer.drawText(UI_10_FONT_ID, left, y, tr(STR_WHEN_YOU_READ));
-    y += renderer.getLineHeight(UI_10_FONT_ID) + metrics.verticalSpacing;
-    const StrId names[4] = {StrId::STR_MORNING, StrId::STR_AFTERNOON, StrId::STR_EVENING, StrId::STR_NIGHT};
-    const uint32_t parts[4] = {secondsInHours(summary, 5, 12), secondsInHours(summary, 12, 17),
-                               secondsInHours(summary, 17, 22),
-                               secondsInHours(summary, 22, 24) + secondsInHours(summary, 0, 5)};
-    const uint32_t maxPart = std::max<uint32_t>(1, *std::max_element(parts, parts + 4));
-    const int labelWidth = 150;
-    for (int i = 0; i < 4; ++i) {
-      renderer.drawText(UI_10_FONT_ID, left, y, I18N.get(names[i]));
-      const int barWidth = static_cast<int>(static_cast<uint64_t>(parts[i]) * (right - left - labelWidth) / maxPart);
-      if (parts[i] == maxPart) {
-        renderer.fillRect(left + labelWidth, y, barWidth, 22, true);
-      } else {
-        renderer.fillRectDither(left + labelWidth, y, barWidth, 22, DarkGray);
-      }
-      y += 42;
-    }
-    y += metrics.verticalSpacing * 2;
-    renderer.drawLine(left, y, right, y, true);
-    y += metrics.verticalSpacing * 2;
-
-    // Plain facts, label on the left and value on the right.
-    const auto fact = [&](const char* label, const char* value) {
-      renderer.drawText(UI_10_FONT_ID, left, y, label);
-      renderer.drawText(UI_10_FONT_ID, right - renderer.getTextWidth(UI_10_FONT_ID, value, EpdFontFamily::BOLD), y,
-                        value, true, EpdFontFamily::BOLD);
-      y += renderer.getLineHeight(UI_10_FONT_ID) + metrics.verticalSpacing;
-    };
-    char value[40];
-    if (summary.sessions > 0) {
-      readingview::formatDuration(summary.totalSeconds / summary.sessions, value, sizeof(value));
-      fact(tr(STR_AVERAGE_SESSION), value);
-    }
+    // Four numbers in boxes.
     uint32_t perWeekday[7] = {};
     uint32_t monthSeconds = 0;
     int todayYear, todayMonth, todayDay;
@@ -126,9 +69,75 @@ void ReadingStatsActivity::render(RenderLock&&) {
       if (year == todayYear && month == todayMonth) monthSeconds += s;
     }
     const uint32_t* best = std::max_element(perWeekday, perWeekday + 7);
-    if (*best > 0) fact(tr(STR_BEST_DAY), WEEKDAYS[best - perWeekday]);
-    readingview::formatDuration(monthSeconds, value, sizeof(value));
-    fact(tr(STR_THIS_MONTH), value);
+    char week[24], month[24], session[24];
+    readingview::formatDuration(readingview::thisWeekSeconds(summary), week, sizeof(week));
+    readingview::formatDuration(monthSeconds, month, sizeof(month));
+    readingview::formatDuration(summary.sessions > 0 ? summary.totalSeconds / summary.sessions : 0, session,
+                                sizeof(session));
+    const int tileW = (right - left - gap) / 2;
+    constexpr int tileH = 82;
+    readingview::drawStatTile(renderer, left, y, tileW, tileH, week, tr(STR_THIS_WEEK));
+    readingview::drawStatTile(renderer, left + tileW + gap, y, tileW, tileH, month, tr(STR_THIS_MONTH));
+    y += tileH + gap;
+    readingview::drawStatTile(renderer, left, y, tileW, tileH, session, tr(STR_AVERAGE_SESSION));
+    readingview::drawStatTile(renderer, left + tileW + gap, y, tileW, tileH,
+                              *best > 0 ? WEEKDAYS[best - perWeekday] : "-", tr(STR_BEST_DAY));
+    y += tileH + gap;
+
+    // Hours per week, oldest on the left; the current week is solid.
+    constexpr int weeksH = 186;
+    int top = y + readingview::drawCard(renderer, left, y, right - left, weeksH, tr(STR_LAST_12_WEEKS)) + 12;
+    uint32_t weekSeconds[WEEKS_SHOWN] = {};
+    uint32_t maxWeek = 1;
+    for (size_t i = 0; i < WEEKS_SHOWN; ++i) {
+      const size_t w = readinglog::HISTORY_WEEKS - WEEKS_SHOWN + i;
+      for (size_t d = 0; d < 7; ++d) weekSeconds[i] += summary.seconds[w * 7 + d];
+      maxWeek = std::max(maxWeek, weekSeconds[i]);
+    }
+    const int chartLeft = left + 14;
+    const int chartW = right - left - 28;
+    const int baseline = y + weeksH - 14;
+    const int chartH = baseline - top;
+    const int slot = chartW / static_cast<int>(WEEKS_SHOWN);
+    for (size_t i = 0; i < WEEKS_SHOWN; ++i) {
+      const int h = static_cast<int>(static_cast<uint64_t>(weekSeconds[i]) * chartH / maxWeek);
+      if (h <= 0) continue;
+      const int x = chartLeft + static_cast<int>(i) * slot;
+      if (i + 1 == WEEKS_SHOWN) {
+        renderer.fillRoundedRect(x, baseline - h, slot - 6, h, std::min(4, h / 2), Color::Black);
+      } else {
+        renderer.fillRectDither(x, baseline - h, slot - 6, h, DarkGray);
+      }
+    }
+    renderer.drawLine(chartLeft, baseline, chartLeft + chartW, baseline, true);
+    y += weeksH + gap;
+
+    // When you read: four parts of the day, longest bar in black.
+    const StrId names[4] = {StrId::STR_MORNING, StrId::STR_AFTERNOON, StrId::STR_EVENING, StrId::STR_NIGHT};
+    const uint32_t parts[4] = {secondsInHours(summary, 5, 12), secondsInHours(summary, 12, 17),
+                               secondsInHours(summary, 17, 22),
+                               secondsInHours(summary, 22, 24) + secondsInHours(summary, 0, 5)};
+    const uint32_t maxPart = std::max<uint32_t>(1, *std::max_element(parts, parts + 4));
+    const int partsH = renderer.getScreenHeight() - metrics.buttonHintsHeight - 12 - y;
+    top = y + readingview::drawCard(renderer, left, y, right - left, partsH, tr(STR_WHEN_YOU_READ)) + 10;
+    const int rowH = (y + partsH - 10 - top) / 4;
+    constexpr int labelWidth = 130;
+    const int barLeft = left + 14 + labelWidth;
+    const int barMax = right - 14 - barLeft;
+    for (int i = 0; i < 4; ++i) {
+      const int ry = top + i * rowH;
+      const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
+      renderer.drawText(UI_10_FONT_ID, left + 14, ry + (rowH - lineH) / 2, I18N.get(names[i]));
+      const int barWidth = static_cast<int>(static_cast<uint64_t>(parts[i]) * barMax / maxPart);
+      constexpr int barH = 18;
+      const int by = ry + (rowH - barH) / 2;
+      if (barWidth <= 0) continue;
+      if (parts[i] == maxPart) {
+        renderer.fillRoundedRect(barLeft, by, barWidth, barH, barH / 2, Color::Black);
+      } else {
+        renderer.fillRectDither(barLeft, by, barWidth, barH, DarkGray);
+      }
+    }
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), summary.valid ? tr(STR_YEAR) : "", "", "");

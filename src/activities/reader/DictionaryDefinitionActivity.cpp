@@ -24,6 +24,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
+#include "network/AutoSync.h"
 #include "network/WifiPowerSaveGuard.h"
 #include "util/AiAssist.h"
 #include "util/ArabicBreakdown.h"
@@ -519,6 +520,7 @@ void DictionaryDefinitionActivity::askAi() {
     return;
   }
   networkUsed = true;
+  autosync::stop();
   if (WiFi.status() == WL_CONNECTED) {
     runAi(std::move(context), arabic);
     return;

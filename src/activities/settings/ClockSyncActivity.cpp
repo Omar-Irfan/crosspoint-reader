@@ -14,11 +14,13 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AutoSync.h"
 
 void ClockSyncActivity::onEnter() {
   Activity::onEnter();
   state = SYNCING;
   syncedTime[0] = '\0';
+  autosync::stop();
 
   if (WiFi.status() == WL_CONNECTED) {
     requestUpdate();

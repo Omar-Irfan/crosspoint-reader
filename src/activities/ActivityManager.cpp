@@ -22,6 +22,7 @@
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "library/BookshelfActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -302,6 +303,14 @@ void ActivityManager::goToFileBrowser(std::string path) {
 }
 
 void ActivityManager::goToLibrary() {
+  if (SETTINGS.uiTheme == CrossPointSettings::TILES) {
+    auto shelf = makeUniqueNoThrow<BookshelfActivity>(renderer, mappedInput);
+    if (shelf) {
+      replaceActivity(std::move(shelf));
+      return;
+    }
+    LOG_ERR("ACT", "OOM: bookshelf");
+  }
   auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
   if (!activity) {
     LOG_ERR("ACT", "OOM: library activity");

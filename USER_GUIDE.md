@@ -34,8 +34,7 @@ Welcome to the **CrossPoint** firmware. This guide outlines the hardware control
         - [Option C: Self-Hosted Server (Docker Compose)](#option-c-self-hosted-server-docker-compose)
         - [Syncing While Reading](#syncing-while-reading)
     - [3.7 Sleep Screen](#37-sleep-screen)
-      - [Cover settings](#cover-settings)
-      - [Custom images](#custom-images)
+      - [3.7.1 Reading Activity](#371-reading-activity)
     - [3.8 Custom Fonts (SD Card)](#38-custom-fonts-sd-card)
   - [4. Reading Mode](#4-reading-mode)
     - [Page Turning](#page-turning)
@@ -212,30 +211,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
 
 #### 3.6.1 Display
 
-- **Sleep Screen**: Which sleep screen to display when the device sleeps:
-  
-  - "Dark" (default) - The default dark BadrLabs logo sleep screen
-  - "Light" - The same default sleep screen, on a white background
-  - "Custom" - Custom images from the SD card; see [Sleep Screen](#37-sleep-screen) below for more information
-  - "Cover" - The book cover image
-  - "None" - A blank screen
-  - "Cover + Custom" - The book cover image while actively reading, falls back to "Custom" behavior otherwise
-  - "Quick resume" - The text of the last page read will be displayed on the sleep screen and a moon icon is shown on the edge of the screen. Waking up the device will return to the same page of the opened book. This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book.
-  - "Transparent" - A transparent overlay image drawn over the current screen; see [Sleep Screen](#37-sleep-screen) below for more information
-  - "Cover + Transparent" - The transparent overlay image drawn over the cover of the last opened book, falls back to "Transparent" behavior if there is no book cover
-  - "Reading Activity" - An 18-week grid of the days you read (darker is more), today's reading time, the last 7 days, when you read most, and your current book with its progress; see [Reading Activity](#371-reading-activity)
-- **Sleep Screen Cover Mode**: How to display the book cover or custom sleep image:
-  
-  - "Fit" (default) - Scale the image to fit centered on the screen, padding with white borders as necessary
-  - "Crop" - Scale the image and crop as necessary to try to fill the screen
-
-- **Sleep Screen Cover Filter**: What filter will be applied to the book cover when "Cover" sleep screen is selected:
-  
-  - "None" (default) - The cover image will be converted to a grayscale image and displayed as it is
-  - "Contrast" - The image will be displayed as a black & white image without grayscale conversion
-  - "Inverted" - The image will be inverted as in white & black and will be displayed without grayscale conversion
-
-- **Quick Resume on Timeout**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (Display > Time to Sleep). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
+- **Sleep Screen**: This build has one sleep screen, [Reading Activity](#371-reading-activity). There are no sleep screen, cover or quick-resume options.
 
 - **Status Bar**: Configure the status bar displayed while reading:
   
@@ -260,6 +236,8 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "Lyra" - The new theme for Crosspoint featuring rounded elements and menu icons
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "RoundedRaff" - A rounded theme with additional visual styling
+  - "Cover Grid" - Recent books as a grid of covers on the **[Home Screen](#31-home-screen)** (boards with PSRAM; elsewhere it falls back to Lyra)
+  - "Tiles" (default) - Large boxed tiles with line icons throughout; the Library becomes a shelf of covers, recently opened books first
 
 - **Sunlight Fading Fix**: Configure whether to enable a software-fix for the issue where white X4 models may fade when used in direct sunlight:
   
@@ -359,6 +337,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 - **Bluetooth Page Turner** (**Settings → Connectivity**): Enable Bluetooth, then open **Scan for Remotes** to connect a page turner. **Paired Remotes** lists saved remotes; selecting a row marked **Forget** removes it. Once connected, open **Map Buttons**, choose a page, chapter, Confirm, Back, reader menu, or clipping action, and press the remote button within 15 seconds. Release the button within 15 seconds: a hold of at least 0.7 seconds is mapped separately from its tap. If the remote never reports a release, learning waits 15 seconds and saves the press as a tap. Hold Confirm on an action, or long-press its row, to clear it. Back cancels learning or returns to the Bluetooth menu. Mapping is optional: without custom mappings, the default remote controls remain available. Each button gesture maps to one action; assigning it again replaces its previous action. Confirm and Back act like the device buttons while reading and in the reader list menu. Next/Previous Page navigate items while a reader menu is open and turn pages when it is closed. Bluetooth can also be toggled from the reader list menu or the toolbar’s **More** menu.
 
 - **CrossPoint Sync**: Settings for syncing book progress with CrossPoint Sync or a compatible KOSync server. **Smart sync** is the default for new configurations and auto-resolves simple push/pull decisions. Existing credential files retain **Ask every time** when migrated; you can switch Sync Behavior at any time if you prefer manual confirmation.
+  - **Automatic Sync** (on by default) needs no button: when the device wakes it fetches the places of your recent books and your reading time in the background, and when it sleeps it sends them. Opening a book never waits for it. The first time, a book moves silently to the further place ("Moved to your latest place"); if both devices moved since they last agreed, you are asked: **Go to that place** or **Stay here**. Reading time from every device is added together.
 
 - **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
 
@@ -368,7 +347,7 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 - **Refresh Library** (**Settings → Library**): Rescan the SD card for books while preserving the arrival history of books already in the index.
 
-- **Check for updates**: Check for Crosspoint firmware updates over Wi-Fi. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, which is updated over USB.
+- **Check for updates**: Check for firmware updates over Wi-Fi. This build takes only releases of its own fork (tagged `ar-<number>`) with a higher number than its own. With **Automatic Sync** on and Wi-Fi saved, it also checks at every wake and installs a newer release by itself at the next sleep, when the battery is at 30% or more. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card. Neither option is available on the BOOX Picco, which is updated over USB.
 
 - **Plugins** (**Settings → Connectivity**): Enable or disable SD-card plugins. Clean installs start disabled; upgrades with existing plugins are kept enabled automatically. Disabling plugins leaves all plugin files on the SD card but stops plugin discovery and execution until they are enabled again.
   - Enabling plugins immediately adds **Plugins** to the Home screen, even when no plugins are installed yet. Sideloaded SD-card plugins work without Plugin Hub.
@@ -575,69 +554,19 @@ Once any of the options above is set up, press **Confirm** while reading to open
 
 ### 3.7 Sleep Screen
 
-The **Sleep Screen** setting controls what is displayed when the device goes to sleep:
-
-| Mode               | Behavior                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Dark** (default) | The BadrLabs logo on a dark background.                                                                                      |
-| **Light**          | The BadrLabs logo on a white background.                                                                                     |
-| **Custom**         | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found.                             |
-| **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                             |
-| **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading. |
-| **Transparent**    | A BMP or PNG overlay drawn over the current screen. Supports PNG and 32-bit BGRA alpha transparency, and treats white as transparent in regular BMPs. Falls back to **Dark** if no valid overlay image is found. |
-| **Cover + Transparent** | The **Transparent** overlay drawn over the cover of the last opened book, from any screen. Falls back to **Transparent** behavior if there is no book cover, and to the plain cover if no valid overlay image is found. |
-| **None**           | A blank screen.                                                                                                              |
-| **Reading Activity** | Your reading history: see [Reading Activity](#371-reading-activity). |
-
-#### Cover settings
-
-When using **Custom**, **Cover**, **Cover + Custom** or **Cover + Transparent**, two additional settings apply:
-
-- **Sleep Screen Cover Mode**: **Fit** (scale to fit, white borders) or **Crop** (scale and crop to fill the screen).
-- **Sleep Screen Cover Filter**: **None** (grayscale), **Contrast** (black & white), or **Inverted** (inverted black & white).
-
-#### Custom images
-
-To use custom sleep images, set the sleep screen mode to **Custom** or **Cover + Custom**, then place images on the SD card:
-
-- **Multiple Images (recommended):** Create a `.sleep` directory in the root of the SD card and place any number of `.bmp` images inside. One will be randomly selected each time the device sleeps. (A directory named `sleep` is also accepted as a fallback.)
-- **Single Image:** Place a file named `sleep.bmp` in the root directory. This takes priority over the `.sleep`/`sleep` directories.
-
-Like book covers, custom images are scaled to the screen using **Sleep Screen Cover Mode**. The first sleep with a new image takes longer while it is converted.
-
-#### Transparent overlay images
-
-To use transparent sleep overlays, set the sleep screen mode to **Transparent** or **Cover + Transparent**, then place BMP or PNG files on the SD card:
-
-- **Multiple Images (recommended):** Create a `.sleep-overlay` directory in the root of the SD card and place any number of valid overlay `.bmp` or `.png` images inside. One will be randomly selected each time the device sleeps. A directory named `sleep-overlay` is also accepted as a fallback.
-- **Single Image:** Place `sleep-overlay.bmp` or `sleep-overlay.png` in the root directory. A root BMP takes priority over a root PNG, and both take priority over the `.sleep-overlay`/`sleep-overlay` directories.
-
-Transparent overlay files are intentionally separate from normal sleep images. Regular BMP formats supported by CrossPoint are accepted; white pixels leave the existing screen unchanged. For per-pixel alpha transparency, use a PNG with an alpha channel or a 32-bit BGRA BMP with both visible and non-opaque pixels. Opaque white pixels in alpha images erase the content behind them.
-
-> [!TIP]
-> For best results:
-> - For non-transparent **Custom** mode, use uncompressed BMP files with 24-bit color depth.
-> - For **Transparent** mode, use a PNG or uncompressed 32-bit BGRA BMP for per-pixel alpha, or a regular BMP for white-as-transparent artwork.
-> - X4: Use a resolution of 480x800 pixels to match the device's screen resolution.
-> - X3: Use a resolution of 528x792 pixels to match the device's screen resolution.
-
-> [!TIP]
-> You can set an image as the sleep screen cover directly from the BMP image viewer in the **[Browse Files](#33-browse-files-screen)** screen. On touch devices, long-press the image.
-
----
+The sleep screen is always [Reading Activity](#371-reading-activity).
 
 #### 3.7.1 Reading Activity
 
-The **Reading Activity** sleep screen shows your reading history so you can see your habit at a glance:
+The **Reading Activity** sleep screen draws your reading history inside the outline of the na'l (the Prophet's sandal):
 
-- An 18-week grid, one square per day, one column per week (Monday on top), with today outlined. A blank square is a day you did not read; light, dark and black mean under 15 minutes, 15 to 44, and 45 or more.
-- Today's reading time and the last 7 days (days read and total time).
-- When you read most (the busiest two-hour window), once there are a few hours of data.
-- Your current book with its progress.
+- In the head, a rosette with one petal per hour of the day (midnight on top), filled by how much you read in that hour, with today's reading time at its centre.
+- In the waist, this week from Monday to Sunday as seven circles (black on the days you read, a double ring on today), this week's total, your streak of days in a row, and your favourite reading time (your busiest two hours).
+- In the foot, the last 8 weeks as stars, one per day, one column per week (Monday on top), today ringed. A dot is a day without reading; the star fills in as the day gets longer, against your typical day (the median of the days you read). Until you have read on 7 days, fixed thresholds are used (under 15 minutes, 15 to 44, 45 or more).
 
-Reading time counts only while you turn pages (a page left open counts for at most 5 minutes) and is saved when you leave the book or the device sleeps, so the screen includes the session you just finished. It needs the clock: connect to Wi-Fi once (File Transfer does this) and check the timezone under Settings > System > Clock. Until something is recorded the screen says your reading will appear there.
+Reading time counts only while you turn pages. It follows your own pace: a page that takes more than three times your typical page (kept between 2 and 5 minutes) counts as one typical page, and the page open when you leave the book or the device sleeps counts at most one typical page. Your pace is remembered between sessions. Time is saved when you leave the book or the device sleeps, so the screen includes the session you just finished. It needs the clock: connect to Wi-Fi once (File Transfer does this) and check the timezone under Settings > System > Clock. Until something is recorded the screen says your reading will appear there.
 
-**Settings > System > Reading Activity** opens the same data as a page: hours per week for the last 12 weeks, when you read (morning, afternoon, evening, night), average session, best day and this month's total. Press **Year** to see a whole year as two grids (January to June, July to December) with monthly totals, and **Earlier** / **Later** to move between years. Everything is kept in `/.crosspoint/reading_log.bin` on the SD card (about 2 KB a year); delete it to start over.
+**Settings > System > Reading Activity** opens the same data as a page: hours per week for the last 12 weeks, when you read (morning, afternoon, evening, night), average session, best day and this month's total. Press **Year** to see a whole year as two grids (January to June, July to December), shaded against that year's typical day, with monthly totals, and **Earlier** / **Later** to move between years. Everything is kept in `/.crosspoint/reading_log.bin` on the SD card (about 2 KB a year); delete it to start over.
 
 ### 3.8 Custom Fonts (SD Card)
 
@@ -786,7 +715,7 @@ Local book and folder moves carry clipping data with them. Deleting a local book
 
 Please note that this firmware is currently in active development. The following features are **not yet supported** but are planned for future updates:
 
-* **Cover Images:** Large cover images embedded into EPUB require several seconds (~10s for ~2000 pixel tall image) to convert for sleep screen and home screen thumbnail. Consider optimizing the EPUB with e.g. https://github.com/bigbag/epub-to-xtc-converter to speed this up.
+* **Cover Images:** Large cover images embedded into EPUB require several seconds (~10s for ~2000 pixel tall image) to convert for the home screen thumbnail. Consider optimizing the EPUB with e.g. https://github.com/bigbag/epub-to-xtc-converter to speed this up.
 * **Image Support:** Most JPG, PNG and non-interlaced GIF images in EPUBs render correctly, including book covers. Animated GIFs show only the first frame. Interlaced GIFs are not supported and use an outlined image placeholder.
 
 ---
