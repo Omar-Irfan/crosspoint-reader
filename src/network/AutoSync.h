@@ -56,6 +56,9 @@ void stop();
 // Sends unsent places. Returns false when the power button asked to wake
 // again, in which case the caller restarts instead of sleeping.
 bool sendBeforeSleep(GfxRenderer& renderer);
+// True once after the wake sync set the system clock from network time; the
+// caller (main task) copies it to the RTC.
+bool takeClockSynced();
 // True when the last sendBeforeSleep brought another device's reading time, which
 // the sleep screen (drawn before it) does not show yet.
 bool readingTimeArrivedAtSleep();

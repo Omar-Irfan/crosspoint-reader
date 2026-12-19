@@ -886,6 +886,9 @@ void loop() {
   gpio.setSharedConfirmPowerShortPressEmitsPower(SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP);
   mappedInputManager.update();
   autosync::tick();
+#if !defined(SIMULATOR)
+  if (autosync::takeClockSynced()) halClock.setFromSystemTime();
+#endif
   if (loopStartTime >= update_guard::PROVEN_UPTIME_MS) update_guard::markGood();
 
   // Bluetooth page turner, before the USB drive's early return: a card handed to USB stops the radio
