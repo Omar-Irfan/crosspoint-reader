@@ -14,6 +14,7 @@ constexpr ThemeMetrics values = [] {
   m.listSidePadding = 14;
   m.listSelectionStyle = 0;  // invert fill
   m.listRowBorder = 2;
+  m.wordFocusBorder = 2;
   m.headerUnderlineSize = 0;
   m.homeTopPadding = 48;
   m.homeCoverHeight = 210;

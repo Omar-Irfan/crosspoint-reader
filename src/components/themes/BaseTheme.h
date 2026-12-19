@@ -46,15 +46,16 @@ struct ThemeMetrics {
   // through FreeInkApp: the theme supplies geometry and selection style, the
   // uiScale fonts supply the sizes. Plain data by design — the eventual
   // SD-card theme files will provide exactly these values.
-  int listRowGap;          // vertical gap between rows
-  int listRowRadius;       // row corner radius (RoundedRaff cards, Lyra pill)
-  int listInset;           // horizontal inset of the whole list band
-  int listSidePadding;     // text inset within a row
-  int listSelectionStyle;  // 0=invert fill, 1=light pill, 2=underline, 3=triangle (fui::SelectionStyle order)
-  int listScrollWidth;     // scroll indicator thickness
-  int listScrollSide;      // 0 = right edge, 1 = left edge
-  bool listTitleBold;      // bold row titles (RoundedRaff)
-  int listRowBorder = 0;   // outline thickness of unselected rows (Tiles)
+  int listRowGap;           // vertical gap between rows
+  int listRowRadius;        // row corner radius (RoundedRaff cards, Lyra pill)
+  int listInset;            // horizontal inset of the whole list band
+  int listSidePadding;      // text inset within a row
+  int listSelectionStyle;   // 0=invert fill, 1=light pill, 2=underline, 3=triangle (fui::SelectionStyle order)
+  int listScrollWidth;      // scroll indicator thickness
+  int listScrollSide;       // 0 = right edge, 1 = left edge
+  bool listTitleBold;       // bold row titles (RoundedRaff)
+  int listRowBorder = 0;    // outline thickness of unselected rows (Tiles)
+  int wordFocusBorder = 0;  // outline thickness around the word under the cursor (Tiles)
   // FreeInkUI header shape, same contract as the list fields above.
   int headerSidePadding;    // title text inset
   int headerUnderlineSize;  // bottom rule thickness (Lyra), 0 = none

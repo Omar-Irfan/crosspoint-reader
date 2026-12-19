@@ -218,6 +218,7 @@ struct Renderer {
     for (int px = x; px < x + w; ++px) { drawPixel(px, y, black); drawPixel(px, y + h - 1, black); }
     for (int py = y; py < y + h; ++py) { drawPixel(x, py, black); drawPixel(x + w - 1, py, black); }
   }
+  void drawRoundedRect(int x, int y, int w, int h, int, int, bool black) const { drawRect(x, y, w, h, black); }
   void drawPixel(int x, int y, bool black) const {
     if (x < clip[0] || x >= clip[2] || y < clip[1] || y >= clip[3]) return;
     if (black) ink.emplace(x,y); else ink.erase({x,y});
@@ -248,6 +249,8 @@ enum { STR_BACK, STR_SELECT, STR_LOOKUP, STR_DONE, STR_DIR_LEFT, STR_DIR_RIGHT }
 #define tr(x) x
 struct Theme {
   static Theme& getInstance() { static Theme theme; return theme; }
+  struct Metrics { int wordFocusBorder = 0; };
+  const Metrics& getMetrics() const { static Metrics metrics; return metrics; }
   Rect getScreenSafeArea(const Renderer&, bool, bool) const { return {0,0,1000,1000}; }
   int hints = 0;
   int confirmLabel = -1;
