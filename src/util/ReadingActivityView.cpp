@@ -433,18 +433,16 @@ void drawRecentDays(const GfxRenderer& renderer, const int cx, const int cy, con
     const uint16_t seconds = day >= summary.startDay ? secondsOn(summary, day) : 0;
     if (seconds < 30) {
       snprintf(text[back], sizeof(text[back]), "-");
-    } else if (const uint32_t minutes = (seconds + 30) / 60; minutes < 60) {
-      snprintf(text[back], sizeof(text[back]), "%lum", static_cast<unsigned long>(minutes));
-    } else {  // "2:30": narrower than "2h30", so seven days fit the waist
-      snprintf(text[back], sizeof(text[back]), "%lu:%02lu", static_cast<unsigned long>(minutes / 60),
-               static_cast<unsigned long>(minutes % 60));
+    } else {
+      formatShortMinutes(seconds, text[back], sizeof(text[back]));
     }
     const EpdFontFamily::Style style = back == 0 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
     widest = std::max(widest, renderer.getTextWidth(SMALL_FONT_ID, text[back], style));
   }
-  // Seven days when every time fits its column, else the last five.
-  const int days = widest + 4 <= width / 7 ? 7 : 5;
-  const int spacing = std::min(width / days, widest + 16);
+  // Seven days when the row, measured to its outermost text, fits; else the last five.
+  constexpr int GAP = 3;
+  const int days = 6 * (widest + GAP) + widest <= width ? 7 : 5;
+  const int spacing = std::min((width - widest) / (days - 1), widest + 16);
   const int lh = renderer.getLineHeight(SMALL_FONT_ID);
   const int letterTop = cy - lh;
   for (int i = 0; i < days; ++i) {
@@ -480,7 +478,7 @@ void drawNalaynScreen(const GfxRenderer& renderer, const readinglog::Summary& su
   auto at = [&](const float fraction) { return TOP + static_cast<int>(nalHeight * fraction); };
 
   // The head: the hours as a rosette, today's minutes at its centre.
-  const int roseY = at(0.30f);
+  const int roseY = at(0.288f);
   constexpr int STAR = 72;
   drawRosette(renderer, cx, roseY, STAR, 106, summary);
   formatShortMinutes(summary.seconds[summary.today - summary.startDay], value, sizeof(value));
@@ -491,16 +489,16 @@ void drawNalaynScreen(const GfxRenderer& renderer, const readinglog::Summary& su
   renderer.drawCenteredText(SMALL_FONT_ID, textTop + valueHeight - 4, tr(STR_TODAY));
 
   // The waist: the last days, this week, the streak and the favourite time.
-  const int daysY = at(0.50f);
+  const int daysY = roseY + 128 + renderer.getLineHeight(SMALL_FONT_ID);     // just clear of the rosette
   const int daysBottom = daysY + renderer.getLineHeight(SMALL_FONT_ID) + 5;  // the narrower edge of the row
-  const int daysWidth = 2 * (static_cast<int>(nalHalfWidth(static_cast<float>(daysBottom - TOP), nalHeight)) - 24);
+  const int daysWidth = 2 * (static_cast<int>(nalHalfWidth(static_cast<float>(daysBottom - TOP), nalHeight)) - 23);
   drawRecentDays(renderer, cx, daysY, daysWidth, summary);
   int y = daysBottom + 8;
   auto centred = [&](const int font, const char* text, const bool bold) {
     renderer.drawCenteredText(font, y, text, true, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
     y += renderer.getLineHeight(font);
   };
-  formatDuration(thisWeekSeconds(summary), value, sizeof(value));
+  formatShortMinutes(thisWeekSeconds(summary), value, sizeof(value));
   snprintf(line, sizeof(line), "%s  ·  %s", tr(STR_THIS_WEEK), value);
   centred(UI_10_FONT_ID, line, true);
   const int streak = readingStreak(summary);
