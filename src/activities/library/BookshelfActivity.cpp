@@ -107,6 +107,12 @@ void BookshelfActivity::move(const int delta) {
   const int count = slotCount();
   if (count == 0) return;
   selected = ((selected + delta) % count + count) % count;
+  if (const int page = selected / PER_PAGE; page != coversPage) {
+    // Covers first, so a new page is drawn once.
+    RenderLock lock(*this);  // render reads book.thumb
+    coversPage = page;
+    makeCovers(page);
+  }
   requestUpdate();
 }
 
@@ -127,14 +133,6 @@ void BookshelfActivity::loop() {
   navigator.onPressAndContinuous({MappedInputManager::Button::Right}, [this] { move(1); });
   navigator.onPressAndContinuous({MappedInputManager::Button::Up}, [this] { move(-COLUMNS); });
   navigator.onPressAndContinuous({MappedInputManager::Button::Down}, [this] { move(COLUMNS); });
-  if (const int page = selected / PER_PAGE; page != coversPage) {
-    coversPage = page;
-    {
-      RenderLock lock(*this);  // render reads book.thumb
-      makeCovers(page);
-    }
-    requestUpdate();
-  }
 }
 
 void BookshelfActivity::drawSlot(const int slot, const int x, const int y, const int w, const int h,

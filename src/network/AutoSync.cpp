@@ -1,4 +1,5 @@
-#include "network/AutoSync.h"
+
+#include "AutoSync.h"
 
 #include <ArduinoJson.h>
 #include <BlePageTurner.h>
@@ -15,7 +16,6 @@
 #include <cmath>
 #include <vector>
 
-#include "AutoSync.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
 #include "ProgressMapper.h"
