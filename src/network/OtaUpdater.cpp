@@ -19,6 +19,7 @@
 
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
+#include "UpdateGuard.h"
 
 namespace {
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/Omar-Irfan/crosspoint-reader/releases/latest";
@@ -105,7 +106,10 @@ bool OtaUpdater::isUpdateNewer() const {
   if (!updateAvailable || latestVersion.compare(0, 3, "ar-") != 0) return false;
   // A build without its number would take every release, again at every sleep.
   if (currentBuild() <= 0) return false;
-  return atoi(latestVersion.c_str() + 3) > currentBuild();
+  const int latest = atoi(latestVersion.c_str() + 3);
+  // A release that crashed here and was rolled back is skipped until a newer one.
+  if (update_guard::isRejected(latest)) return false;
+  return latest > currentBuild();
 }
 
 const std::string& OtaUpdater::getLatestVersion() const { return latestVersion; }
@@ -127,6 +131,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
   }
 
   esp_ota_handle_t otaHandle = 0;
+  update_guard::forgetSlot(updatePartition->label);
   esp_err_t esp_err = esp_ota_begin(updatePartition, OTA_SIZE_UNKNOWN, &otaHandle);
   if (esp_err != ESP_OK) {
     LOG_ERR("OTA", "esp_ota_begin failed: %s", esp_err_to_name(esp_err));
