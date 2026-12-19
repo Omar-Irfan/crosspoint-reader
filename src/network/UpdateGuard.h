@@ -5,9 +5,10 @@
 // Rolls back a firmware update that keeps crashing. A build that has not yet proved
 // itself on this device (a minute up, or a normal sleep) is on trial, however it was
 // installed; each crash or watchdog reset counts, other resets (wake, restart, power-on)
-// do not. Past the limit it switches back to the other app slot, if that holds this
-// firmware, and remembers the build so update checks skip it until a newer release.
-// State lives in NVS, which survives crashes and power-off.
+// do not. On the crash after MAX_TRIAL_BOOTS it switches back to the other app slot, if
+// a build that ran with this guard is still there, and remembers the build so update
+// checks skip it until a newer release. State lives in NVS, which survives crashes and
+// power-off.
 namespace update_guard {
 
 constexpr uint8_t MAX_TRIAL_BOOTS = 3;
@@ -40,5 +41,7 @@ void onBoot();
 void markGood();
 // A release that was rolled back on this device.
 bool isRejected(int build);
+// Before an installer writes the app slot with this partition label: its old build is gone.
+void forgetSlot(const char* label);
 
 }  // namespace update_guard
