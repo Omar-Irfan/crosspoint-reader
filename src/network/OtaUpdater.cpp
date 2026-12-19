@@ -19,6 +19,7 @@
 
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
+#include "UpdateGuard.h"
 
 namespace {
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/Omar-Irfan/crosspoint-reader/releases/latest";
@@ -105,7 +106,10 @@ bool OtaUpdater::isUpdateNewer() const {
   if (!updateAvailable || latestVersion.compare(0, 3, "ar-") != 0) return false;
   // A build without its number would take every release, again at every sleep.
   if (currentBuild() <= 0) return false;
-  return atoi(latestVersion.c_str() + 3) > currentBuild();
+  const int latest = atoi(latestVersion.c_str() + 3);
+  // A release that crashed here and was rolled back is skipped until a newer one.
+  if (update_guard::isRejected(latest)) return false;
+  return latest > currentBuild();
 }
 
 const std::string& OtaUpdater::getLatestVersion() const { return latestVersion; }
