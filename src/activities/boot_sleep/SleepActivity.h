@@ -6,6 +6,10 @@
 class Bitmap;
 class HalFile;
 
+// Draws the Reading Activity sleep screen again, e.g. after reading time from
+// another device arrived during the sleep sync.
+void redrawReadingActivitySleepScreen(GfxRenderer& renderer);
+
 class SleepActivity final : public Activity {
  public:
   explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool fromTimeout = false)

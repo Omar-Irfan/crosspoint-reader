@@ -1128,7 +1128,9 @@ void SleepActivity::renderBlankSleepScreen() const {
 // Reading Activity: today and a 24-hour dial of when you read on top, this week's
 // days as bars, the 18-week grid shaded against your typical day, a fact that
 // changes daily, and the book you are in. Always dark on light so the shades stay readable.
-void SleepActivity::renderReadingActivitySleepScreen() const {
+void SleepActivity::renderReadingActivitySleepScreen() const { redrawReadingActivitySleepScreen(renderer); }
+
+void redrawReadingActivitySleepScreen(GfxRenderer& renderer) {
   using namespace readingview;
   renderer.clearScreen();
 
