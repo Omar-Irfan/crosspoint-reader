@@ -577,8 +577,6 @@ void setup() {
 #endif
 
   HalSystem::begin();
-  // Before anything else can crash: a new build that keeps crashing goes back.
-  update_guard::onBoot();
   // checkPanic() clears the watchdog capture marker after a successful SD
   // dump, so retain the boot classification for the later activity route.
   const bool rebootedFromPanic = HalSystem::isRebootFromPanic();
@@ -593,6 +591,10 @@ void setup() {
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootPayload = 0;
+
+  // A new build that keeps crashing goes back to the previous one (after the RTC
+  // flags above are cleared, so that build does not read them).
+  update_guard::onBoot();
 
   gpio.begin();
   powerManager.begin();
