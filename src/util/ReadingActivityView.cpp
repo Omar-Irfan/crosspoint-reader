@@ -422,30 +422,43 @@ void fillNal(const GfxRenderer& renderer, const int cx, const int top, const int
 }
 
 // This week in a row: seven circles, black on the days read; today's has a second ring.
-void drawWeekRow(const GfxRenderer& renderer, const int cx, const int cy, const readinglog::Summary& summary) {
-  const uint32_t monday = summary.today - readinglog::weekdayOfDay(summary.today);
-  constexpr int DOT = 13;
-  constexpr int SPACING = 38;
-  for (uint32_t d = 0; d < 7; ++d) {
-    const uint32_t day = monday + d;
-    const int x = cx + (static_cast<int>(d) - 3) * SPACING;
-    const bool read = day <= summary.today && secondsOn(summary, day) >= readinglog::MIN_READ_DAY_SECONDS;
-    if (read) {
-      for (int dy = -DOT; dy <= DOT; ++dy) {
-        const int hw = static_cast<int>(std::sqrt(static_cast<float>(DOT * DOT - dy * dy)));
-        renderer.fillRect(x - hw, cy + dy, 2 * hw + 1, 1, true);
-      }
-    } else {
-      drawCircle(renderer, x, cy, DOT, false);
+// The last days up to today, oldest first: each day's letter over the time read.
+// width is the room inside the na'l's band at this height.
+void drawRecentDays(const GfxRenderer& renderer, const int cx, const int cy, const int width,
+                    const readinglog::Summary& summary) {
+  char text[7][12];
+  int widest = 0;
+  for (uint32_t back = 0; back < 7; ++back) {
+    const uint32_t day = summary.today - back;
+    const uint16_t seconds = day >= summary.startDay ? secondsOn(summary, day) : 0;
+    if (seconds < 30) {
+      snprintf(text[back], sizeof(text[back]), "-");
+    } else if (const uint32_t minutes = (seconds + 30) / 60; minutes < 60) {
+      snprintf(text[back], sizeof(text[back]), "%lum", static_cast<unsigned long>(minutes));
+    } else {  // "2:30": narrower than "2h30", so seven days fit the waist
+      snprintf(text[back], sizeof(text[back]), "%lu:%02lu", static_cast<unsigned long>(minutes / 60),
+               static_cast<unsigned long>(minutes % 60));
     }
-    if (day == summary.today) {
-      drawCircle(renderer, x, cy, DOT + 4, false);
-      drawCircle(renderer, x, cy, DOT + 5, false);
-    }
-    const EpdFontFamily::Style style = day == summary.today ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-    const int lh = renderer.getLineHeight(SMALL_FONT_ID);
-    renderer.drawText(SMALL_FONT_ID, x - renderer.getTextWidth(SMALL_FONT_ID, DAY_LETTERS[d], style) / 2,
-                      cy - lh / 2 - 1, DAY_LETTERS[d], !read, style);
+    const EpdFontFamily::Style style = back == 0 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+    widest = std::max(widest, renderer.getTextWidth(SMALL_FONT_ID, text[back], style));
+  }
+  // Seven days when every time fits its column, else the last five.
+  const int days = widest + 4 <= width / 7 ? 7 : 5;
+  const int spacing = std::min(width / days, widest + 16);
+  const int lh = renderer.getLineHeight(SMALL_FONT_ID);
+  const int letterTop = cy - lh;
+  for (int i = 0; i < days; ++i) {
+    const uint32_t back = static_cast<uint32_t>(days - 1 - i);
+    const uint32_t day = summary.today - back;
+    const int x = cx + (2 * i - (days - 1)) * spacing / 2;
+    const bool today = back == 0;
+    const EpdFontFamily::Style style = today ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+    const char* letter = DAY_LETTERS[readinglog::weekdayOfDay(day)];
+    const int letterWidth = renderer.getTextWidth(SMALL_FONT_ID, letter, style);
+    renderer.drawText(SMALL_FONT_ID, x - letterWidth / 2, letterTop, letter, true, style);
+    if (today) renderer.fillRect(x - spacing / 2 + 5, cy + lh + 1, spacing - 10, 2, true);
+    renderer.drawText(SMALL_FONT_ID, x - renderer.getTextWidth(SMALL_FONT_ID, text[back], style) / 2, cy + 1,
+                      text[back], true, style);
   }
 }
 }  // namespace
@@ -477,9 +490,12 @@ void drawNalaynScreen(const GfxRenderer& renderer, const readinglog::Summary& su
   renderer.drawCenteredText(font, textTop, value, true, EpdFontFamily::BOLD);
   renderer.drawCenteredText(SMALL_FONT_ID, textTop + valueHeight - 4, tr(STR_TODAY));
 
-  // The waist: this week, the streak and the favourite time.
-  drawWeekRow(renderer, cx, at(0.50f), summary);
-  int y = at(0.50f) + 30;
+  // The waist: the last days, this week, the streak and the favourite time.
+  const int daysY = at(0.50f);
+  const int daysBottom = daysY + renderer.getLineHeight(SMALL_FONT_ID) + 5;  // the narrower edge of the row
+  const int daysWidth = 2 * (static_cast<int>(nalHalfWidth(static_cast<float>(daysBottom - TOP), nalHeight)) - 24);
+  drawRecentDays(renderer, cx, daysY, daysWidth, summary);
+  int y = daysBottom + 8;
   auto centred = [&](const int font, const char* text, const bool bold) {
     renderer.drawCenteredText(font, y, text, true, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
     y += renderer.getLineHeight(font);
