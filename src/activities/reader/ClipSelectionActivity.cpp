@@ -875,6 +875,9 @@ void ClipSelectionActivity::drawSelection() const {
     if (previous) ditherGapBetween(*previous, word, offsetX, offset);
     renderer.fillRectDither(word.x + offsetX, word.y + offset, word.width, word.height, Color::LightGray,
                             GfxRenderer::DitherMode::PreserveInk);
+    if (SETTINGS.uiTheme == CrossPointSettings::TILES && rangeStart < 0) {
+      renderer.drawRoundedRect(word.x + offsetX - 3, word.y + offset - 3, word.width + 6, word.height + 6, 2, 8, true);
+    }
     previous = &word;
   }
   if (rangeStart >= 0 && mappedInput.hasTouch()) {

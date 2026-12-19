@@ -42,6 +42,11 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   tokens.controlRadius = static_cast<uint8_t>(metrics.controlRadius);
   tokens.sheetRadius = static_cast<uint8_t>(metrics.sheetRadius);
   tokens.capsuleRadius = static_cast<uint8_t>(metrics.capsuleRadius);
+  if (metrics.listRowBorder > 0) {
+    tokens.listRow = fui::defaultListRowStyles();
+    tokens.listRow.normal.border = fui::Paint::solid(fui::Color::Black);
+    tokens.listRow.normal.borderWidth = static_cast<uint8_t>(metrics.listRowBorder);
+  }
   tokens.bodyText.bold = metrics.listTitleBold;
   return tokens;
 }

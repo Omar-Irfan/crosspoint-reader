@@ -27,12 +27,10 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "RecentBooksStore.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/MoonIcon.h"
-#include "util/BookProgress.h"
 #include "util/ReadingActivityView.h"
 
 namespace {
@@ -1145,62 +1143,7 @@ void SleepActivity::renderReadingActivitySleepScreen() const {
     return;
   }
 
-  char value[32];
-  char line[96];
-
-  // Dial on the left, today on the right.
-  drawHourDial(renderer, 140, 150, 34, 92, summary);
-  const int column = 290;
-  const int columnWidth = width - column - 24;
-  renderer.drawText(UI_10_FONT_ID, column, 62, tr(STR_TODAY));
-  formatDuration(summary.seconds[summary.today - summary.startDay], value, sizeof(value));
-  const bool bigFits = renderer.getTextWidth(NOTOSANS_18_FONT_ID, value, EpdFontFamily::BOLD) <= columnWidth;
-  renderer.drawText(bigFits ? NOTOSANS_18_FONT_ID : UI_12_FONT_ID, column, 88, value, true, EpdFontFamily::BOLD);
-  if (const char* type = readerType(summary)) {
-    renderer.drawText(UI_12_FONT_ID, column, 160, type, true, EpdFontFamily::BOLD);
-    formatPeakHours(summary, value, sizeof(value));
-    renderer.drawText(UI_10_FONT_ID, column, 190, value);
-  }
-
-  // This week.
-  const int left = 40;
-  const int right = width - 40;
-  renderer.drawLine(left, 292, right, 292, true);
-  renderer.drawText(UI_10_FONT_ID, left, 306, tr(STR_THIS_WEEK), true, EpdFontFamily::BOLD);
-  formatDuration(thisWeekSeconds(summary), value, sizeof(value));
-  renderer.drawText(UI_10_FONT_ID, right - renderer.getTextWidth(UI_10_FONT_ID, value, EpdFontFamily::BOLD), 306, value,
-                    true, EpdFontFamily::BOLD);
-  drawWeekBars(renderer, left, 338, right - left, 76, summary);
-
-  // The last 18 weeks.
-  constexpr int cell = 22;
-  const int gridWidth = static_cast<int>(readinglog::HISTORY_WEEKS) * cell;
-  const int gridLeft = (width - gridWidth) / 2;
-  drawGrid(renderer, gridLeft, 516, summary, cell);
-  drawShadeKey(renderer, gridLeft + gridWidth, 516 + 7 * cell + 4, cell);
-
-  formatDailyFact(summary, line, sizeof(line));
-  if (line[0] != '\0') {
-    const std::string fact = renderer.truncatedText(UI_10_FONT_ID, line, width - 60);
-    renderer.drawCenteredText(UI_10_FONT_ID, 704, fact.c_str());
-  }
-
-  const auto& recent = RECENT_BOOKS.getBooks();
-  if (!recent.empty()) {
-    renderer.drawLine(left, 742, right, 742, true);
-    const int percent = loadBookProgress(recent.front().path);
-    char percentText[8] = "";
-    if (percent >= 0) snprintf(percentText, sizeof(percentText), "%d%%", std::min(percent, 100));
-    const int percentWidth = renderer.getTextWidth(UI_10_FONT_ID, percentText, EpdFontFamily::BOLD);
-    const std::string title =
-        renderer.truncatedText(UI_10_FONT_ID, recent.front().title.c_str(), right - left - percentWidth - 16);
-    renderer.drawText(UI_10_FONT_ID, left, 752, title.c_str());
-    if (percent >= 0) {
-      renderer.drawText(UI_10_FONT_ID, right - percentWidth, 752, percentText, true, EpdFontFamily::BOLD);
-      renderer.drawRect(left, 780, right - left, 8, true);
-      renderer.fillRect(left, 780, (right - left) * std::min(percent, 100) / 100, 8, true);
-    }
-  }
+  drawNalaynScreen(renderer, summary);
 
   renderer.displayBuffer(kSleepClean);
 }
