@@ -58,4 +58,25 @@ TEST(ReadingDays, ShadesAreRelativeToTheTypicalDay) {
   EXPECT_EQ(level(100, 45 * 60), 0);
 }
 
+TEST(ReadingDays, StreakCountsDaysInARowUpToToday) {
+  const uint16_t days[] = {600, 0, 600, 130, 900, 600};
+  EXPECT_EQ(readingStreak(days, 5), 4);  // a gap ends it
+  const uint16_t notYet[] = {600, 600, 600, 0};
+  EXPECT_EQ(readingStreak(notYet, 3), 3);  // today not read yet does not break it
+  const uint16_t lapsed[] = {600, 600, 0, 0};
+  EXPECT_EQ(readingStreak(lapsed, 3), 0);
+  const uint16_t brief[] = {600, 119};
+  EXPECT_EQ(readingStreak(brief, 1), 1);  // under two minutes is not a read day
+  const uint16_t fromStart[] = {600, 600, 600};
+  EXPECT_EQ(readingStreak(fromStart, 2), 3);
+}
+
+TEST(ReadingDays, AverageCoversTheDaysBeforeToday) {
+  const uint16_t days[] = {3600, 1800, 0, 600, 9999};
+  EXPECT_EQ(averageDaySeconds(days, 4, 4), 1500u);  // today (9999) is left out
+  EXPECT_EQ(averageDaySeconds(days, 4, 2), 300u);
+  EXPECT_EQ(averageDaySeconds(days, 1, 4), 900u);  // days before the start count as unread
+  EXPECT_EQ(averageDaySeconds(days, 4, 0), 0u);
+}
+
 }  // namespace

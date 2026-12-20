@@ -71,4 +71,28 @@ inline uint8_t level(const uint16_t seconds, const uint16_t typical = 0) {
   return 3;
 }
 
+// Days read in a row up to seconds[today]. Today not read yet does not break it.
+inline int readingStreak(const uint16_t* seconds, size_t today) {
+  if (seconds[today] < MIN_READ_DAY_SECONDS) {
+    if (today == 0) return 0;
+    --today;
+  }
+  int days = 0;
+  while (seconds[today] >= MIN_READ_DAY_SECONDS) {
+    ++days;
+    if (today == 0) break;
+    --today;
+  }
+  return days;
+}
+
+// Mean seconds a day over the `days` days before seconds[today]; days before the
+// start of the array count as unread.
+inline uint32_t averageDaySeconds(const uint16_t* seconds, const size_t today, const uint32_t days) {
+  if (days == 0) return 0;
+  uint32_t total = 0;
+  for (uint32_t k = 1; k <= days && k <= today; ++k) total += seconds[today - k];
+  return total / days;
+}
+
 }  // namespace readinglog

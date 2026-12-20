@@ -36,18 +36,10 @@ void drawHourDial(const GfxRenderer& renderer, int cx, int cy, int innerRadius, 
 void drawWeekBars(const GfxRenderer& renderer, int left, int top, int width, int barHeight,
                   const readinglog::Summary& summary);
 
-// The last weeks as eight-point stars, one column per week; the more read, the more filled.
-void drawStarGrid(const GfxRenderer& renderer, int left, int top, int cell, const readinglog::Summary& summary,
-                  size_t weeks);
-
-// The 24 hours as a rosette: midnight on top, one petal per hour, filled as far as
-// the time read in it, around an eight-point star.
-void drawRosette(const GfxRenderer& renderer, int cx, int cy, int innerRadius, int outerRadius,
-                 const readinglog::Summary& summary);
-// The sleep screen: the na'l (the Prophet's sandal) in outline. The head holds the hours
-// as a rosette with today at its centre, the waist this week and the words, the foot
-// the last 8 weeks of stars.
-void drawNalaynScreen(const GfxRenderer& renderer, const readinglog::Summary& summary);
+// The sleep screen: a black band with today's time, how it compares with the daily
+// average, this week, the streak and the favourite reading time; under it the last six
+// weeks as a calendar, one row per week with its total.
+void drawCalendarScreen(const GfxRenderer& renderer, const readinglog::Summary& summary);
 
 // An outlined box with a small label in its top-left corner; returns the label's height.
 int drawCard(const GfxRenderer& renderer, int x, int y, int w, int h, const char* label);

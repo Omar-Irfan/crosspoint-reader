@@ -1145,7 +1145,7 @@ void redrawReadingActivitySleepScreen(GfxRenderer& renderer) {
     return;
   }
 
-  drawNalaynScreen(renderer, summary);
+  drawCalendarScreen(renderer, summary);
 
   renderer.displayBuffer(kSleepClean);
 }
