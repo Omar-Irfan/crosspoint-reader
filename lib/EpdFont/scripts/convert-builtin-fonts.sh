@@ -82,6 +82,19 @@ python fontconvert.py ubuntu_8_regular 8 \
   --additional-intervals 0x05D0,0x05EA "${ARABIC_INTERVALS[@]}" \
   --glyph-x-nudge 0x31,16 > ../builtinFonts/ubuntu_8_regular.h
 
+# The Reading Activity sleep screen: a small bold UI face (Latin only), today's
+# time in large digits, and its "h" and "m". Only these code points are exported.
+python fontconvert.py ubuntu_8_bold 8 \
+  ../builtinFonts/source/Ubuntu/Ubuntu-Bold.ttf \
+  ../builtinFonts/source/NotoSans/NotoSans-Bold.ttf \
+  --no-default-intervals --additional-intervals 0x20,0x7E --additional-intervals 0xA0,0xFF \
+  --additional-intervals 0x2013,0x2014 --additional-intervals 0x2026,0x2026 > ../builtinFonts/ubuntu_8_bold.h
+python fontconvert.py ubuntu_79_bold_digits 79 ../builtinFonts/source/Ubuntu/Ubuntu-Bold.ttf \
+  --no-default-intervals --additional-intervals 0x30,0x39 > ../builtinFonts/ubuntu_79_bold_digits.h
+python fontconvert.py ubuntu_33_bold_units 33 ../builtinFonts/source/Ubuntu/Ubuntu-Bold.ttf \
+  --no-default-intervals --additional-intervals 0x68,0x68 --additional-intervals 0x6D,0x6D \
+  > ../builtinFonts/ubuntu_33_bold_units.h
+
 echo ""
 echo "Running compression verification..."
 python verify_compression.py ../builtinFonts/

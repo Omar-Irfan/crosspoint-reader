@@ -64,6 +64,24 @@ ruby -rdigest -e 'puts [
 ].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
 ))"
 
+echo "#define SMALL_BOLD_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./ubuntu_8_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define HERO_DIGITS_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./ubuntu_79_bold_digits.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define HERO_UNITS_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./ubuntu_33_bold_units.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
 FONT_ID_NAMES=(
   NOTOSANS_12_FONT_ID
   NOTOSANS_14_FONT_ID
@@ -72,6 +90,9 @@ FONT_ID_NAMES=(
   UI_10_FONT_ID
   UI_12_FONT_ID
   SMALL_FONT_ID
+  SMALL_BOLD_FONT_ID
+  HERO_DIGITS_FONT_ID
+  HERO_UNITS_FONT_ID
 )
 
 echo ""
