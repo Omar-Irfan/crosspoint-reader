@@ -142,7 +142,7 @@ struct Renderer {
     preparedStyles = styles;
   }
   int getSpaceWidth(int, EpdFontFamily::Style) const { return 1; }
-  int getLineHeight(int, float) const { return 10; }
+  int getLineHeight(int, float = 1.0f) const { return 10; }
 };
 struct Settings {
   bool touchReaderControls = true;
@@ -208,6 +208,7 @@ struct ClipSelectionActivity {
 ''' + selection + r'''
   template<typename... Args> explicit ClipSelectionActivity(Args&&...) {}
   template<typename D> void setPeekDictionary(D&) {}  // peek card: not exercised here
+  void setFont(int) {}
 };
 ''' + return_selection_for + r'''
 bool styledAvailable = false;
@@ -421,7 +422,8 @@ int main() {
   assert(view.prepareDefinition(view.content) && view.buildPlainSelectionPages());
   const auto& rtl = *static_cast<const PageLine&>(*view.lookup->selectionPages[0]->elements[0]).block;
   assert(rtl.words == std::vector<std::string>({"שני", "אחד"}));
-  assert(rtl.positions == std::vector<int16_t>({0, 4}));
+  // Right-to-left text ends at the right margin: 7 of the body's 12 columns, so shifted by 5.
+  assert(rtl.positions == std::vector<int16_t>({5, 9}));
   assert(rtl.ranges[0].start > rtl.ranges[1].start);
   view.lookup->selectionPages.clear();
   view.content = {};

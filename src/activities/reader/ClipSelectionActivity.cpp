@@ -16,6 +16,7 @@
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "ReaderUtils.h"
 #include "activities/ActivityResult.h"
 #include "clippings/ClippingText.h"
 #include "clippings/SelectionGeometry.h"
@@ -23,7 +24,6 @@
 #include "components/UITheme.h"
 #include "util/AiAssist.h"
 #include "util/BookLexiconFormat.h"
-#include "ReaderUtils.h"
 #include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
 #include "util/WordSelectionInput.h"
@@ -81,7 +81,7 @@ void ClipSelectionActivity::onEnter() {
   std::string dictionaryPath;
   lookupAvailable =
       mode == Mode::DefinitionLookup || DictionaryRegistry::resolveBasePath(SETTINGS.dictionaryName, dictionaryPath);
-  fontId = SETTINGS.getReaderFontId();
+  if (fontId == 0) fontId = SETTINGS.getReaderFontId();
   lineHeight = renderer.getLineHeight(fontId);
   const bool extracted = extractWords();
   if (!extracted && mode == Mode::DefinitionLookup) {
@@ -428,11 +428,15 @@ std::string peekPlain(const std::string& html) {
   bool tag = false;
   for (size_t i = 0; i < html.size(); ++i) {
     const char c = html[i];
-    if (c == '<') tag = true;
-    else if (c == '>') tag = false;
+    if (c == '<')
+      tag = true;
+    else if (c == '>')
+      tag = false;
     else if (!tag) {
-      static constexpr struct { const char* name; char value; } ENTITIES[] = {
-          {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&#x27;", '\''}};
+      static constexpr struct {
+        const char* name;
+        char value;
+      } ENTITIES[] = {{"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&#x27;", '\''}};
       bool decoded = false;
       for (const auto& entity : ENTITIES) {
         if (html.compare(i, strlen(entity.name), entity.name) == 0) {
@@ -480,13 +484,16 @@ std::string peekBare(const std::string& text) {
 // `formula` also accepts dictionary formulas such as بكذا and بالشيء, which only occur in definition labels.
 int prepositionClass(const std::string& word, const bool formula) {
   static constexpr const char* SUFFIXES[] = {"", "ه", "ها", "هم", "هما", "هن", "ك", "كم", "ي", "نا"};
-  static constexpr struct { const char* base; int cls; } BASES[] = {
-      {"في", 1}, {"عن", 2}, {"علي", 3}, {"الي", 4}, {"من", 5}, {"ب", 6}, {"ل", 7}};
+  static constexpr struct {
+    const char* base;
+    int cls;
+  } BASES[] = {{"في", 1}, {"عن", 2}, {"علي", 3}, {"الي", 4}, {"من", 5}, {"ب", 6}, {"ل", 7}};
   if (word == "على") return 3;
   if (word == "الى") return 4;
   for (const auto& base : BASES) {
     for (const char* suffix : SUFFIXES) {
-      if (word == std::string(base.base) + suffix && !(base.cls >= 3 && base.cls <= 4 && suffix[0] == '\0')) return base.cls;
+      if (word == std::string(base.base) + suffix && !(base.cls >= 3 && base.cls <= 4 && suffix[0] == '\0'))
+        return base.cls;
     }
   }
   if (word.rfind("بال", 0) == 0) return 6;
@@ -587,7 +594,8 @@ bool ClipSelectionActivity::splitPeek(const std::string& definition, std::string
         continue;
       }
       inRoot = false;
-      if (token == "·" || token == ":") continue;
+      if (token == ":") continue;
+      if (token == "·" && meta.empty()) continue;
       if (!meta.empty()) meta += ' ';
       meta += token;
     }
@@ -728,7 +736,7 @@ Rect ClipSelectionActivity::peekRect(const bool top) const {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int middle = safe.y + safe.height / 2;
   int edge = middle;
-  // Move the card's edge into the gap between two text rows, so no line of the book shows cut in half. 
+  // Move the card's edge into the gap between two text rows, so no line of the book shows cut in half.
   const int offset = wordCount ? textOffset() : 0;
   for (size_t i = 0; i < wordCount; ++i) {
     const WordBox& word = words[i];
@@ -775,13 +783,24 @@ void ClipSelectionActivity::drawPeek() const {
                     EpdFontFamily::BOLD);
   if (!peekBox.empty()) {
     const int boxFont = peekRestFont;
-    const int boxText = renderer.getTextWidth(boxFont, peekBox.c_str());
     const int boxHeight = renderer.getLineHeight(boxFont) + 6;
-    const int boxWidth = boxText + 24;
     const int boxY = y + (headHeight - boxHeight) / 2;
-    if (left + boxWidth < right - headWidth - 12) {
-      renderer.drawRoundedRect(left, boxY, boxWidth, boxHeight, 2, 8, true);
-      renderer.drawText(boxFont, left + 12, boxY + 3, peekBox.c_str(), true);
+    // Too wide next to the headword: drop the pattern, then the type, then the label, and keep the root letters.
+    std::string box = peekBox;
+    while (!box.empty()) {
+      const int boxWidth = renderer.getTextWidth(boxFont, box.c_str()) + 24;
+      if (left + boxWidth < right - headWidth - 12) {
+        renderer.drawRoundedRect(left, boxY, boxWidth, boxHeight, 2, 8, true);
+        renderer.drawText(boxFont, left + 12, boxY + 3, box.c_str(), true);
+        break;
+      }
+      const size_t cut = box.rfind(" · ");
+      if (cut != std::string::npos) {
+        box.resize(cut);
+      } else {
+        const size_t label = box.find(": ");
+        box.erase(0, label == std::string::npos ? box.size() : label + 2);
+      }
     }
   }
   y += headHeight + 2;
@@ -940,7 +959,6 @@ bool endsSentence(const char* word) {
     return false;
   }
 }
-
 
 }  // namespace
 
@@ -1322,8 +1340,10 @@ bool ClipSelectionActivity::renderIncremental() {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   if (peekEnabled) {  // never paint page text over the card
     const Rect card = peekRect(peekRenderedTop);
-    if (peekRenderedTop) top = std::max(top, card.y + card.height);
-    else bottom = std::min(bottom, card.y);
+    if (peekRenderedTop)
+      top = std::max(top, card.y + card.height);
+    else
+      bottom = std::min(bottom, card.y);
   }
   left = std::max({left, clip[0], safe.x});
   top = std::max({top, clip[1], safe.y});
@@ -1339,9 +1359,11 @@ bool ClipSelectionActivity::renderIncremental() {
     drawSelection();
     renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   }
-  const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), peekEnabled ? tr(STR_MORE) : rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
-      tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK),
+                                            peekEnabled      ? tr(STR_MORE)
+                                            : rangeStart < 0 ? tr(STR_SELECT)
+                                                             : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
+                                            tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   lastRenderedSelected = selected;
@@ -1404,9 +1426,11 @@ void ClipSelectionActivity::render(RenderLock&&) {
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   if (peekEnabled) drawPeek();
 
-  const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), peekEnabled ? tr(STR_MORE) : rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
-      tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK),
+                                            peekEnabled      ? tr(STR_MORE)
+                                            : rangeStart < 0 ? tr(STR_SELECT)
+                                                             : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
+                                            tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   if (peekEnabled && lastRenderedPageOffset >= 0) {
     // Card changes repaint half the screen: clear e-ink ghosting as often as the reader does on page turns.

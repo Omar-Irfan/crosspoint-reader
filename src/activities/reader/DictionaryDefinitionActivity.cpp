@@ -39,7 +39,8 @@ namespace {
 // Longest measurable/drawable span. Wrapped lines stay under the screen width
 // (far below this); only pathological unbreakable tokens are split at this cap.
 constexpr size_t MAX_LINE_BYTES = 191;
-constexpr float PLAIN_TEXT_LINE_SPACING = 2.0f;
+// A blank line only separates two meanings: a fraction of a line is enough.
+constexpr int BLANK_LINE_DIVISOR = 4;
 constexpr size_t HEAP_HEADROOM = 8 * 1024;
 // Ways a word may split shown on its definition (بسم: بَسَمَ, or بِ + سم).
 constexpr size_t BREAKDOWN_READINGS = 2;
@@ -204,6 +205,10 @@ struct DictionaryDefinitionActivity::PlainSelectionLine {
       }
       positions.push_back(x);
       x += owner.renderer.getTextAdvanceX(fontId, words[index].c_str(), EpdFontFamily::REGULAR);
+    }
+    if (style.isRtl) {
+      const int shift = std::max(0, owner.bodyArea().width - x);
+      for (auto& position : positions) position = static_cast<int16_t>(position + shift);
     }
     if (reordered) {
       visualWords.clear();
@@ -371,8 +376,7 @@ bool DictionaryDefinitionActivity::wrapText(Definition& next) {
   const BodyArea body = bodyArea();
   const int maxWidth = body.width;
   const int spaceWidth = renderer.getSpaceWidth(fontId, EpdFontFamily::REGULAR);
-  const int lineHeight = renderer.getLineHeight(fontId, PLAIN_TEXT_LINE_SPACING);
-  next.linesPerPage = std::max(1, body.height / lineHeight);
+  const int lineHeight = renderer.getLineHeight(fontId);
 
   const char* text = definition.c_str();
   const uint32_t n = static_cast<uint32_t>(definition.size());
@@ -383,7 +387,7 @@ bool DictionaryDefinitionActivity::wrapText(Definition& next) {
 
   const auto flushLine = [&](uint32_t nextStart) {
     if (lines.size() == lines.capacity() && !reserveLines(next, lines.capacity() * 2)) return false;
-    lines.push_back({lineStart, static_cast<uint16_t>(lineEnd - lineStart), lineBold});
+    lines.push_back({lineStart, static_cast<uint16_t>(lineEnd - lineStart), 0, lineBold});
     lineStart = nextStart;
     lineEnd = nextStart;
     lineWidth = 0;
@@ -475,7 +479,22 @@ bool DictionaryDefinitionActivity::wrapText(Definition& next) {
   // Trim trailing blank lines so the last page is not empty padding.
   while (!lines.empty() && lines.back().len == 0) lines.pop_back();
 
-  next.totalPages = std::max(1, (static_cast<int>(lines.size()) + next.linesPerPage - 1) / next.linesPerPage);
+  // Place the lines and split them into pages.
+  next.pageStarts.assign(1, 0);
+  int y = 0;
+  for (size_t row = 0; row < lines.size(); ++row) {
+    if (lines[row].len == 0) {
+      if (y > 0) y += lineHeight / BLANK_LINE_DIVISOR;
+      continue;
+    }
+    if (y > 0 && y + lineHeight > body.height) {
+      next.pageStarts.push_back(static_cast<uint32_t>(row));
+      y = 0;
+    }
+    lines[row].y = static_cast<uint16_t>(y);
+    y += lineHeight;
+  }
+  next.totalPages = static_cast<int>(next.pageStarts.size());
   next.currentPage = 0;
   return true;
 }
@@ -806,7 +825,6 @@ void DictionaryDefinitionActivity::navigateDefinition(const bool back) {
 bool DictionaryDefinitionActivity::buildPlainSelectionPages() {
   // Only the selection window gets packed word arenas; the definition keeps its cheap line spans.
   const int fontId = dictionaryfont::fontId(renderer);
-  const int lineHeight = renderer.getLineHeight(fontId, PLAIN_TEXT_LINE_SPACING);
   const int pageCount = std::min<int>(SELECTION_PAGE_WINDOW, content.totalPages - content.selectionPage);
   const size_t scratchBytes =
       sizeof(PlainSelectionLine) + MAX_LINE_BYTES + 1 +
@@ -834,8 +852,7 @@ bool DictionaryDefinitionActivity::buildPlainSelectionPages() {
       LOG_ERR("DICT", "OOM: selection page (%u bytes)", static_cast<unsigned>(sizeof(Page)));
       return false;
     }
-    const int firstLine = (content.selectionPage + p) * content.linesPerPage;
-    const int lastLine = std::min(firstLine + content.linesPerPage, static_cast<int>(content.lines.size()));
+    const auto [firstLine, lastLine] = content.pageLines(content.selectionPage + p);
     heap = HalMemory::getDefaultHeap();
     const size_t pageBytes = (lastLine - firstLine) * (sizeof(PageLine) + sizeof(std::unique_ptr<PageElement>));
     if (heap.freeBytes < pageBytes + HEAP_HEADROOM || heap.largestBlockBytes < pageBytes) return false;
@@ -855,7 +872,7 @@ bool DictionaryDefinitionActivity::buildPlainSelectionPages() {
         LOG_ERR("DICT", "OOM: selection line (%u byte budget)", static_cast<unsigned>(lineBytes));
         return false;
       }
-      auto element = makeUniqueNoThrow<PageLine>(std::move(block), 0, (row - firstLine) * lineHeight);
+      auto element = makeUniqueNoThrow<PageLine>(std::move(block), 0, line.y);
       if (!element) {
         LOG_ERR("DICT", "OOM: selection element (%u bytes)", static_cast<unsigned>(sizeof(PageLine)));
         return false;
@@ -890,7 +907,10 @@ void DictionaryDefinitionActivity::startSelection(const int x, const int y) {
   const auto body = bodyArea();
   auto selection =
       makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, pages, body.x, body.y, content.selection, x, y);
-  if (selection) selection->setPeekDictionary(lookup->dictionary);
+  if (selection) {
+    selection->setPeekDictionary(lookup->dictionary);
+    selection->setFont(dictionaryfont::fontId(renderer));
+  }
   if (!selection) {
     LOG_ERR("DICT", "OOM: definition selection (%u bytes)", static_cast<unsigned>(sizeof(ClipSelectionActivity)));
     lookup->selectionPages.clear();
@@ -1033,23 +1053,24 @@ void DictionaryDefinitionActivity::drawBody(const int fontId, const int x, const
   const auto& pages = content.pages;
   const auto& lines = content.lines;
   const auto& definition = content.text;
-  const int linesPerPage = content.linesPerPage;
   if (!pages.empty()) {
     pages[currentPage]->render(renderer, fontId, x, startY);
     return;
   }
-  const int lineHeight = renderer.getLineHeight(fontId, PLAIN_TEXT_LINE_SPACING);
+  const int width = bodyArea().width;
   char buf[MAX_LINE_BYTES + 1];
-  const int firstLine = currentPage * linesPerPage;
-  const int lastLine = std::min(firstLine + linesPerPage, static_cast<int>(lines.size()));
+  const auto [firstLine, lastLine] = content.pageLines(currentPage);
   for (int i = firstLine; i < lastLine; i++) {
     if (lines[i].len == 0) continue;
     const size_t len = utf8SafeTruncateBuffer(definition.c_str() + lines[i].start,
                                               std::min(static_cast<size_t>(lines[i].len), MAX_LINE_BYTES));
     memcpy(buf, definition.c_str() + lines[i].start, len);
     buf[len] = '\0';
-    renderer.drawText(fontId, x, startY + (i - firstLine) * lineHeight, buf, true,
-                      lines[i].bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    const auto style = lines[i].bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+    // Arabic starts at the right margin. Same measure as the word picker, so its boxes sit on the text.
+    const bool rtl = BidiUtils::detectParagraphLevel(buf) == 1;
+    const int lineX = rtl ? x + std::max(0, width - renderer.getTextAdvanceX(fontId, buf, style)) : x;
+    renderer.drawText(fontId, lineX, startY + lines[i].y, buf, true, style);
   }
 }
 
