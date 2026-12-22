@@ -20,6 +20,8 @@
 class ClipSelectionActivity final : public Activity {
  public:
   // Words picked inside a dictionary entry peek with the entry's own, already open, dictionary.
+  // The font the borrowed pages were laid out with, when it is not the reading font.
+  void setFont(const int id) { fontId = id; }
   void setPeekDictionary(Dictionary& dictionary) { peekSource = &dictionary; }
   // Meanings prepared for this book (see BookLexicon); the peek shows them before asking the dictionary.
   void setBookLexicon(std::string path) { bookLexiconPath = std::move(path); }
@@ -185,7 +187,7 @@ class ClipSelectionActivity final : public Activity {
   std::string peekHead;
   int peekNextPrep = 0;  // preposition class of the word after the cursor (see prepositionClass), 0 = none
   std::string peekBox;
-  std::vector<std::string> peekMain;               // the main meaning, wrapped
+  std::vector<std::string> peekMain;  // the main meaning, wrapped
   int peekHeadFont = 0;
   int peekMainFont = 0;
   int peekRestFont = 0;

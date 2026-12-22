@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ClipSelectionActivity.h"
@@ -54,6 +55,7 @@ class DictionaryDefinitionActivity final : public Activity {
   struct Line {
     uint32_t start;
     uint16_t len;
+    uint16_t y;  // from the top of the body
     bool bold;
   };
 
@@ -72,16 +74,25 @@ class DictionaryDefinitionActivity final : public Activity {
     std::string text;
     std::vector<std::unique_ptr<Page>> pages;
     std::vector<Line> lines;
+    std::vector<uint32_t> pageStarts;  // first line of each plain-text page
     int currentPage = 0;
     int totalPages = 1;
-    int linesPerPage = 1;
     int selectionPage = 0;
     ClipSelectionActivity::Selection selection;
+
+    // Lines [first, second) of a plain-text page.
+    std::pair<int, int> pageLines(const int page) const {
+      const int count = static_cast<int>(lines.size());
+      if (page < 0 || page >= static_cast<int>(pageStarts.size())) return {count, count};
+      return {static_cast<int>(pageStarts[page]),
+              page + 1 < static_cast<int>(pageStarts.size()) ? static_cast<int>(pageStarts[page + 1]) : count};
+    }
 
     void releasePayload() {
       std::string{}.swap(text);
       std::vector<std::unique_ptr<Page>>{}.swap(pages);
       std::vector<Line>{}.swap(lines);
+      std::vector<uint32_t>{}.swap(pageStarts);
     }
   };
 
