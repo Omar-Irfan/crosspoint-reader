@@ -24,7 +24,6 @@
 #include "util/AiAssist.h"
 #include "util/BookLexiconFormat.h"
 #include "ReaderUtils.h"
-#include "util/DictHtmlPages.h"
 #include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
 #include "util/WordSelectionInput.h"
@@ -517,12 +516,6 @@ bool lineUsesPreposition(const std::string& line, const int cls) {
   return false;
 }
 
-int peekPageHeight(const GfxRenderer& renderer, const Page& page, const int fontId) {
-  int bottom = 0;
-  for (const auto& element : page.elements) bottom = std::max(bottom, static_cast<int>(element->yPos));
-  return bottom + renderer.getLineHeight(fontId);
-}
-
 }  // namespace
 
 // Splits a card into headword, root box, main meaning and the other lines. The card's last line names its source
@@ -599,7 +592,7 @@ bool ClipSelectionActivity::splitPeek(const std::string& definition, std::string
       meta += token;
     }
     if (!root.empty()) {
-      peekBox = "الجذر: " + root;
+      peekBox = "الجذر: " + root + (meta.empty() ? "" : " · " + meta);
     } else {
       peekBox = meta;
     }
@@ -641,7 +634,7 @@ void ClipSelectionActivity::runPeek() {
   peekFound = false;
   peekPrepared = false;
   peekMeaning.clear();
-  peekPages.clear();
+  peekRest.clear();
   peekMain.clear();
   peekHead.clear();
   peekBox.clear();
@@ -697,34 +690,27 @@ void ClipSelectionActivity::runPeek() {
   if (cardLogEnabled) peekMeaning = peekPlain(main);
   peekPrepared = prepared;
 
-  // Sizes follow the mockup: headword about 1.7x the reading size, main meaning 1.3x, other lines at the
-  // dictionary size. A size the family lacks falls back to the next one down, or the reading font.
+  // The card has its own text sizes: following a large book size would leave room for the headword and little else.
+  // A size the family lacks falls back to the reading font.
   const int readerFont = SETTINGS.getReaderFontId();
   const float point = SETTINGS.fontPointSize;
-  auto scaled = [&](const float target) {
-    if (target <= point) return readerFont;
+  auto sized = [&](const float target) {
     const int font = renderer.resolveFontVariant(readerFont, (target + 0.01f) / point);
     return font != 0 ? font : readerFont;
   };
-  peekHeadFont = scaled(std::min(30.0f, point * 1.7f));
-  peekMainFont = scaled(std::min(24.0f, point * 1.3f));
-  peekRestFont = dictionaryfont::fontId(renderer);
+  const float base = std::min(PEEK_MAX_POINT_SIZE, point);
+  peekHeadFont = sized(base * 1.4f);
+  peekMainFont = sized(base * 1.15f);
+  peekRestFont = sized(base);
 
-  const Rect card = peekRect(false);
-  const int width = card.width - 2 * UITheme::getInstance().getMetrics().contentSidePadding;
-  if (!main.empty() &&
-      !buildDictionaryHtmlPages(renderer, main, static_cast<uint16_t>(width), static_cast<uint16_t>(card.height),
-                                peekMain, peekMainFont))
-    peekMain.clear();
-  size_t at = 0;
-  while (at < rest.size()) {
+  // Wrapped here and drawn as plain text: the chapter layout engine needs tens of KB of free heap and a file per line.
+  const int width = peekRect(false).width - 2 * UITheme::getInstance().getMetrics().contentSidePadding;
+  peekMain = renderer.wrappedText(peekMainFont, peekPlain(main).c_str(), width, MAX_PEEK_MAIN_ROWS);
+  for (size_t at = 0; at < rest.size();) {
     size_t end = rest.find('\n', at);
     if (end == std::string::npos) end = rest.size();
-    std::vector<std::unique_ptr<Page>> line;
-    if (buildDictionaryHtmlPages(renderer, rest.substr(at, end - at), static_cast<uint16_t>(width),
-                                 static_cast<uint16_t>(card.height), line, peekRestFont) &&
-        !line.empty())
-      peekPages.push_back(std::move(line[0]));
+    auto lines = renderer.wrappedText(peekRestFont, peekPlain(rest.substr(at, end - at)).c_str(), width, MAX_PEEK_ROWS);
+    if (!lines.empty()) peekRest.push_back(std::move(lines));
     at = end + 1;
   }
   peekFound = true;
@@ -740,16 +726,14 @@ bool ClipSelectionActivity::peekOnTop() const {
 
 Rect ClipSelectionActivity::peekRect(const bool top) const {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int height = safe.height * 9 / 20;
-  int edge = top ? safe.y + height : safe.y + safe.height - height;
-  // Move the card's edge into the gap between two text rows, so no line of the book shows cut in half.
+  const int middle = safe.y + safe.height / 2;
+  int edge = middle;
+  // Move the card's edge into the gap between two text rows, so no line of the book shows cut in half. 
   const int offset = wordCount ? textOffset() : 0;
   for (size_t i = 0; i < wordCount; ++i) {
     const WordBox& word = words[i];
     if (word.pageOffset != currentPageOffset) continue;
-    const int wordTop = word.y + offset;
-    const int wordBottom = wordTop + word.height;
-    if (wordTop < edge && wordBottom > edge) edge = top ? std::min(edge, wordTop - 2) : std::max(edge, wordBottom + 2);
+    edge = selectionGeometry::cardEdge(edge, middle, word.y + offset, word.height, top);
   }
   return top ? Rect{safe.x, safe.y, safe.width, edge - safe.y}
              : Rect{safe.x, edge, safe.width, safe.y + safe.height - edge};
@@ -782,9 +766,15 @@ void ClipSelectionActivity::drawPeek() const {
   int y = innerTop + 8;
   const int headHeight = renderer.getLineHeight(peekHeadFont);
   const int headWidth = renderer.getTextWidth(peekHeadFont, peekHead.c_str(), EpdFontFamily::BOLD);
-  renderer.drawText(peekHeadFont, right - headWidth, y, peekHead.c_str(), true, EpdFontFamily::BOLD);
+  // By advance, not by ink: a mark reaching past its letter would push the line in from the edge.
+  const auto rightAligned = [&](const int font, const std::string& text, const EpdFontFamily::Style style) {
+    return right - renderer.getTextAdvanceX(font, text.c_str(), style, 0, BidiUtils::BidiBaseDir::AUTO,
+                                            GfxRenderer::TextMeasureMode::Rendered);
+  };
+  renderer.drawText(peekHeadFont, rightAligned(peekHeadFont, peekHead, EpdFontFamily::BOLD), y, peekHead.c_str(), true,
+                    EpdFontFamily::BOLD);
   if (!peekBox.empty()) {
-    const int boxFont = SETTINGS.getReaderFontId();
+    const int boxFont = peekRestFont;
     const int boxText = renderer.getTextWidth(boxFont, peekBox.c_str());
     const int boxHeight = renderer.getLineHeight(boxFont) + 6;
     const int boxWidth = boxText + 24;
@@ -796,21 +786,27 @@ void ClipSelectionActivity::drawPeek() const {
   }
   y += headHeight + 2;
 
-  auto drawPage = [&](const Page& page, const int font) {
-    auto scope = renderer.getFontCacheManager()->createPrewarmScope();
-    page.render(renderer, font, left, y);
-    scope.endScanAndPrewarm();
-    page.render(renderer, font, left, y);
-    y += peekPageHeight(renderer, page, font);
+  const auto drawLines = [&](const std::vector<std::string>& lines, const int font) {
+    for (const auto& line : lines) {
+      renderer.drawText(font, rightAligned(font, line, EpdFontFamily::REGULAR), y, line.c_str(), true);
+      y += renderer.getLineHeight(font);
+    }
   };
-  if (!peekMain.empty()) drawPage(*peekMain[0], peekMainFont);
-  for (const auto& line : peekPages) {
-    // Only whole lines: one that would run under the card's edge is left to the full entry (More).
-    if (y + 10 + peekPageHeight(renderer, *line, peekRestFont) > innerBottom) break;
-    y += 4;
-    renderer.drawLine(left, y, right, y, true);
-    y += 6;
-    drawPage(*line, peekRestFont);
+  drawLines(peekMain, peekMainFont);
+  bool firstLine = true;
+  for (const auto& lines : peekRest) {
+    // Only whole entries: one that would run under the card's edge is left to the full entry (More).
+    const int needed = static_cast<int>(lines.size()) * renderer.getLineHeight(peekRestFont);
+    if (y + (firstLine ? 7 : 1) + needed > innerBottom) break;
+    if (firstLine) {
+      y += 3;
+      renderer.drawLine(left, y, right, y, true);
+      y += 4;
+    } else {
+      y += 1;
+    }
+    firstLine = false;
+    drawLines(lines, peekRestFont);
   }
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
 }
