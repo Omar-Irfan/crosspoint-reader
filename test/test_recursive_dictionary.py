@@ -1,4 +1,4 @@
-"""Run production dictionary navigation and plain-page preparation with bounded host stubs.
+"""Run production definition layout, entry text and Back handling with bounded host stubs.
 
 Run: python3 test/test_recursive_dictionary.py (requires a C++20 compiler).
 """
@@ -31,14 +31,9 @@ methods = "\n".join(block(viewer, signature) for signature in (
     "bool DictionaryDefinitionActivity::reserveLines",
     "bool DictionaryDefinitionActivity::wrapText",
     "bool DictionaryDefinitionActivity::prepareFont",
-    "void DictionaryDefinitionActivity::showMessage",
-    "bool DictionaryDefinitionActivity::restoreCurrentDefinition",
-    "void DictionaryDefinitionActivity::navigateDefinition",
-    "bool DictionaryDefinitionActivity::buildPlainSelectionPages",
-    "void DictionaryDefinitionActivity::startSelection",
 ))
 structs = "\n".join(block(header, f"struct {name} {{", True) for name in (
-    "Line", "BodyArea", "Definition", "HistoryEntry", "LookupState"
+    "Line", "BodyArea", "Definition"
 ))
 location = block((ROOT / "src/util/Dictionary.h").read_text(), "struct DictLocation {", True)
 entry = block((ROOT / "src/util/Dictionary.h").read_text(), "struct DictEntry {", True)
@@ -46,13 +41,12 @@ entry_list = block((ROOT / "src/util/Dictionary.h").read_text(), "class DictEntr
 marker = next(line for line in (ROOT / "src/util/Dictionary.h").read_text().splitlines()
               if "DICTIONARY_PLAIN_HEADWORD_MARKER =" in line)
 selection = block(selector, "struct Selection {", True)
-plain_scratch = block(viewer, "struct DictionaryDefinitionActivity::PlainSelectionLine {", True)
 constants = viewer.split("namespace {", 1)[1].split("}  // namespace", 1)[0]
 # The harness copies every constant but only some methods; clang's -Wall flags the unused ones.
 constants = re.sub(r"^constexpr ", "[[maybe_unused]] constexpr ", constants, flags=re.MULTILINE)
 viewer_loop = block(viewer, "void DictionaryDefinitionActivity::loop()")
 back_handler = viewer_loop.split("  int sx = 0;", 1)[1].split(
-    "  if (lookup && mappedInput.wasReleased(MappedInputManager::Button::Confirm))", 1
+    "  // Page navigation must keep polling", 1
 )[0]
 back_handler = "  int sx = 0;" + back_handler
 lookup_source = (ROOT / "src/activities/reader/DictionaryWordSelectActivity.cpp").read_text()
@@ -64,6 +58,15 @@ lookup_result = block(reader_source.split("startActivityForResult(std::move(look
 reader_constants = (ROOT / "src/activities/reader/ReaderUtils.h").read_text().split("namespace ReaderUtils {", 1)[1].split(
     "constexpr unsigned long SKIP_HOLD_MS", 1
 )[0]
+entry_source = (ROOT / "src/util/EntryLayout.cpp").read_text()
+card_source = (ROOT / "src/activities/reader/ClipSelectionActivity.cpp").read_text()
+entry_text = "\n".join([block(entry_source, "struct Paragraph {", True), block(entry_source, "struct Help {", True)] + [
+    block(entry_source, name) for name in (
+        "std::vector<Paragraph> paragraphs(", "bool startsWith(", "Help takeHelp(", "bool matches(",
+        "std::string withoutEnglish(")])
+card_text = "\n".join(block(card_source, name) for name in (
+    "std::vector<std::string> peekParagraphs(", "std::string peekPlain(", "std::string peekBare(",
+    "int prepositionClass(", "bool lineUsesPreposition(", "std::string promoteSense("))
 harness = r'''
 #include <algorithm>
 #include <array>
@@ -87,8 +90,6 @@ template<typename... Args> void logDebug(Args&&...) {}
 
 ''' + constants + '\nnamespace ReaderUtils {\n' + reader_constants + '}\n' + marker + '\n' + r'''
 
-enum class StrId { STR_DICT_LOOKING_UP, STR_DICT_NOT_FOUND, STR_DICT_LOW_MEMORY, STR_DICT_READ_FAILED,
-                   STR_DICT_DECOMPRESS_ERROR, STR_DICT_RESTORE_FAILED, STR_DICT_HISTORY_FULL };
 struct RenderLock { ~RenderLock() {} };
 unsigned long millis() { return 0; }
 struct HalMemory {
@@ -171,44 +172,8 @@ struct MappedInputManager {
     return true;
   }
 };
-''' + location + r'''
-struct Dictionary {
-  enum class LookupResult { Found, NotFound, LowMemory, ReadError, Decompress };
-  std::map<uint32_t, std::string> entries;
-  bool failRead = false;
-  unsigned failuresRemaining = 0;
-  LookupResult failure = LookupResult::ReadError;
-  std::function<bool()> canRead;
-  unsigned reads = 0;
-  bool readDefinition(DictLocation location, std::string& text, LookupResult* result) {
-    ++reads;
-    if (canRead && !canRead()) { *result = LookupResult::LowMemory; return false; }
-    if (failuresRemaining) { --failuresRemaining; *result = failure; return false; }
-    if (failRead) { *result = LookupResult::ReadError; return false; }
-    text = entries.at(location.offset);
-    return true;
-  }
-  bool lookup(const char* word, std::string& text, std::string& headword, LookupResult* result) {
-    lastQuery = word;
-    if (std::strcmp(word, "missing") == 0 || std::strchr(word, ' ')) {  // a phrase is no entry
-      *result = LookupResult::NotFound;
-      return false;
-    }
-    // A synonym selects entry 20, although both entries have the displayed headword "same".
-    // The .syn path shows the word that was looked up, the .idx path the stored
-    // headword — so looking the displayed headword up again finds the same entry.
-    const bool synonym = std::strcmp(word, "alias") == 0;
-    const DictLocation location{synonym ? uint32_t{20} : uint32_t{10}, 10, true, false};
-    headword = synonym ? word : "same";
-    return readDefinition(location, text, result);
-  }
-  std::string lastQuery;
-};
 struct ClipSelectionActivity {
 ''' + selection + r'''
-  template<typename... Args> explicit ClipSelectionActivity(Args&&...) {}
-  template<typename D> void setPeekDictionary(D&) {}  // peek card: not exercised here
-  void setFont(int) {}
 };
 ''' + return_selection_for + r'''
 bool styledAvailable = false;
@@ -220,60 +185,36 @@ bool buildDictionaryHtmlPages(Renderer& renderer, const std::string&, uint16_t, 
   return true;
 }
 std::string htmlToPlainText(std::string text, char) { return text; }
+namespace entryLayout {
+''' + entry_text + '\n}\nnamespace card {\n' + card_text + r'''
+}
 struct DictionaryDefinitionActivity {
-  struct PlainSelectionLine;
 ''' + structs + r'''
   Renderer renderer;
   MappedInputManager mappedInput;
-  enum class AiMode : uint8_t { None, Ask, Answer };
-  AiMode aiMode = AiMode::None;
   bool htmlDefinition = false;
   Definition content;
-  std::unique_ptr<LookupState> lookup;
-  StrId message{};
-  unsigned long messageTime = 0;
-  bool messageVisible = false;
+  bool fromBook = false;
   bool finished = false;
   bool selectionOpened = false;
   ClipSelectionActivity::Selection pendingLookupSelection;
   ClipSelectionActivity::Selection lookupReturnSelection;
   ActivityResult result;
-  std::unique_ptr<ClipSelectionActivity> child;
-  ActivityResultHandler callback;
   BodyArea bodyArea() const { return {0, 0, 12, 20}; }
   void requestUpdate() {}
-  void requestUpdateAndWait() {}
   void finish() { finished = true; }
   void setResult(ActivityResult&& next) { result = std::move(next); }
   void openDictionaryWordSelect() { selectionOpened = true; }
   void handleBack() { ''' + back_handler + r''' }
   void onDefinitionResult(const ActivityResult& child) { (''' + definition_result + r''')(child); }
   void onLookupResult(const ActivityResult& child) { (''' + lookup_result + r''')(child); }
-  void startActivityForResult(std::unique_ptr<ClipSelectionActivity> next, ActivityResultHandler handler) {
-    child = std::move(next);
-    callback = std::move(handler);
-  }
-  bool prepareDefinition(Definition&, bool forcePlain = false);
+  bool prepareDefinition(Definition&);
   bool layoutHtmlPages(Definition&);
   bool layoutEntryPages(Definition&) { return false; }  // lexicon entries: not exercised here
   bool reserveLines(Definition&, size_t);
   bool wrapText(Definition&);
   bool prepareFont(std::string&, int);
   int measureSpan(int, const char*, size_t, EpdFontFamily::Style = EpdFontFamily::REGULAR) const;
-  void showMessage(StrId);
-  void navigateDefinition(bool);
-  bool restoreCurrentDefinition(bool);
-  // Production glosses a phrase that is not an entry; the stub marks the gloss text.
-  static bool lookupOrGloss(Dictionary& dictionary, const char* word, bool, std::string& text, std::string& headword,
-                            Dictionary::LookupResult& result) {
-    if (dictionary.lookup(word, text, headword, &result)) return true;
-    if (result != Dictionary::LookupResult::NotFound || !std::strchr(word, ' ')) return false;
-    text = std::string("gloss of ") + word;
-    headword = word;
-    return true;
-  }
-  bool buildPlainSelectionPages();
-  void startSelection(int x = -1, int y = -1);
 };
 ''' + methods + r'''
 int main() {
@@ -289,182 +230,52 @@ int main() {
     assert(!rtlView.prepareFont(rtl, 0) && rtl == original);
     HalMemory::available = 1024 * 1024;
   }
-  Dictionary dictionary;
-  dictionary.entries = {{10, "first entry one two three four five six"}, {20, "other definition"}};
-  DictionaryDefinitionActivity view;
-  view.lookup = std::make_unique<DictionaryDefinitionActivity::LookupState>(dictionary);
-  view.lookup->query = "same";
-  view.content.headword = "same";
-  view.content.text = dictionary.entries.at(10);
-  assert(view.prepareDefinition(view.content));
-  view.content.currentPage = 1;
-  view.content.selectionPage = 0;
-  view.content.selection = {0, 1, 2, 0, true};
-  // On C3 the inflate window must fit before another definition is allocated.
-  dictionary.canRead = [&] {
-    return view.content.text.empty() && view.content.text.capacity() == std::string{}.capacity() &&
-           view.content.pages.capacity() == 0 && view.content.lines.capacity() == 0 &&
-           view.renderer.cache.released;
-  };
-  view.lookup->pendingWord = "alias";
-  view.navigateDefinition(false);
-  assert(view.lookup->depth == 1 && view.content.text == dictionary.entries.at(20));
-  assert(view.content.text == "other definition");
-  dictionary.failRead = true;
-  view.navigateDefinition(true);
-  assert(view.finished && view.lookup->depth == 1);
-  view.finished = false;
-  dictionary.failRead = false;
-  view.navigateDefinition(true);
-  assert(view.lookup->depth == 0 && view.content.text == dictionary.entries.at(10));
-  assert(view.content.currentPage == 1 && view.content.selection.valid);
-  assert(view.content.selection.lastPage == 1 && view.content.selection.firstWord == 2);
-  view.lookup->pendingWord = "missing";
-  view.navigateDefinition(false);
-  assert(view.lookup->depth == 0 && view.content.currentPage == 1);
-  assert(view.message == StrId::STR_DICT_NOT_FOUND);
-  assert(view.content.text == dictionary.entries.at(10) && view.content.selection.valid && !view.finished);
-  // A transient read/inflate failure restores the current entry without pushing history.
-  for (auto failure : {Dictionary::LookupResult::ReadError, Dictionary::LookupResult::LowMemory,
-                       Dictionary::LookupResult::Decompress}) {
-    dictionary.failure = failure;
-    dictionary.failuresRemaining = 1;
-    view.lookup->pendingWord = "alias";
-    view.navigateDefinition(false);
-    assert(!view.finished && view.lookup->depth == 0 && view.content.text == dictionary.entries.at(10));
-    assert(view.content.text == dictionary.entries.at(10) && view.content.currentPage == 1);
-    assert(view.content.selection.valid);
+  // Plain text and styled HTML both lay out; styled pages own the text.
+  {
+    DictionaryDefinitionActivity view;
+    view.content.text = "one two\n你好世\nthree four\nfive six\nseven eight";
+    assert(view.prepareDefinition(view.content));
+    assert(view.content.pages.empty() && view.content.totalPages == 3 && view.content.lines[1].y == 10);
+    view.content = {};
+    view.htmlDefinition = styledAvailable = true;
+    view.content.text = "<p>text</p>";
+    assert(view.prepareDefinition(view.content) && view.content.pages.size() == 4 && view.content.text.empty());
+    styledAvailable = false;
   }
-  // If neither the new entry nor recovery can be laid out, leave lookup safely.
-  HalMemory::available = 0;
-  view.lookup->pendingWord = "alias";
-  view.navigateDefinition(false);
-  assert(view.lookup->depth == 0 && view.content.text == dictionary.entries.at(10) && view.content.currentPage == 1);
-  assert(view.finished);
-  view.finished = false;
-  HalMemory::available = 1024 * 1024;
-  assert(view.prepareDefinition(view.content));
-  view.content.currentPage = 1;
-  // Cycles consume ordinary slots. Refusing lookup 17 must not read SD or change the stack.
-  for (int i = 0; i < 16; ++i) { view.lookup->pendingWord = "alias"; view.navigateDefinition(false); }
-  assert(view.lookup->depth == 16);
-  view.startSelection();
-  ClippingResult selected;
-  selected.action = ClippingResult::Action::Lookup;
-  selected.text = "alias";
-  view.child.reset();
-  const unsigned reads = dictionary.reads;
-  view.callback(ActivityResult{std::move(selected)});
-  assert(view.lookup->depth == 16 && view.lookup->pendingWord.empty() && dictionary.reads == reads);
-  assert(view.message == StrId::STR_DICT_HISTORY_FULL);
-  for (int i = 0; i < 16; ++i) view.navigateDefinition(true);
-  assert(view.lookup->depth == 0 && view.content.text == dictionary.entries.at(10) && view.content.currentPage == 1);
-  // Going back replays the synonym query.
-  view.content = {};
-  view.lookup->query = "alias";
-  view.content.headword = "alias";
-  view.content.text = dictionary.entries.at(20);
-  assert(view.prepareDefinition(view.content));
-  view.lookup->pendingWord = "same";
-  view.navigateDefinition(false);
-  assert(view.content.text == dictionary.entries.at(10));
-  view.navigateDefinition(true);
-  assert(view.content.text == dictionary.entries.at(20));
-  // Back to a glossed phrase rebuilds the gloss instead of leaving the lookup.
-  view.content = {};
-  view.lookup->query = "missing words";
-  view.content.headword = "missing words";
-  view.content.text = "gloss of missing words";
-  assert(view.prepareDefinition(view.content));
-  view.lookup->pendingWord = "same";
-  view.navigateDefinition(false);
-  assert(view.content.text == dictionary.entries.at(10));
-  view.navigateDefinition(true);
-  assert(!view.finished && view.lookup->depth == 0 && view.content.text == "gloss of missing words");
-  // Back must exit if the original styled position cannot be restored.
-  view.htmlDefinition = styledAvailable = true;
-  view.content.text = dictionary.entries.at(10);
-  assert(view.prepareDefinition(view.content));
-  view.lookup->pendingWord = "alias";
-  view.navigateDefinition(false);
-  styledAvailable = false;
-  view.navigateDefinition(true);
-  // The styled path hands the text to the pages, and a failed restore releases
-  // the payload, so only the history depth and the headword survive here.
-  assert(view.lookup->depth == 1 && view.content.headword == "alias");
-  assert(view.finished);
-  view.finished = false;
-  styledAvailable = true;
-  view.navigateDefinition(true);
-  assert(view.lookup->depth == 0 && !view.content.pages.empty());
-  // A plain-text parent stays plain even when styled layout becomes available later.
-  view.content = {};
-  view.content.headword = "same";
-  view.content.text = dictionary.entries.at(10);
-  assert(view.prepareDefinition(view.content, true));
-  view.lookup->pendingWord = "alias";
-  view.navigateDefinition(false);
-  view.navigateDefinition(true);
-  assert(view.content.pages.empty());
-  // The plain adapter keeps byte ranges, CJK character boundaries, line positions, and page boundaries.
-  view.htmlDefinition = false;
-  view.content = {};
-  view.content.text = "one two\n你好世\nthree four\nfive six\nseven eight\nnine ten\neleven";
-  assert(view.prepareDefinition(view.content));
-  assert(view.buildPlainSelectionPages() && view.lookup->selectionPages.size() == 3);
-  const auto& lines = view.lookup->selectionPages[0]->elements;
-  const auto& first = static_cast<const PageLine&>(*lines[0]);
-  const auto& cjk = static_cast<const PageLine&>(*lines[1]);
-  assert(first.block->words == std::vector<std::string>({"one", "two"}));
-  assert(first.block->positions == std::vector<int16_t>({0, 4}));
-  assert(cjk.block->words == std::vector<std::string>({"你", "好", "世"}));
-  assert(cjk.y == 10 && cjk.block->ranges[0].start == 8 && cjk.block->ranges[1].start == 11);
-  view.lookup->selectionPages.clear();
-  view.content = {};
-  view.content.text = "אחד שני";
-  assert(view.prepareDefinition(view.content) && view.buildPlainSelectionPages());
-  const auto& rtl = *static_cast<const PageLine&>(*view.lookup->selectionPages[0]->elements[0]).block;
-  assert(rtl.words == std::vector<std::string>({"שני", "אחד"}));
-  // Right-to-left text ends at the right margin: 7 of the body's 12 columns, so shifted by 5.
-  assert(rtl.positions == std::vector<int16_t>({5, 9}));
-  assert(rtl.ranges[0].start > rtl.ranges[1].start);
-  view.lookup->selectionPages.clear();
-  view.content = {};
-  view.content.text = "one אבג דהו";
-  assert(view.prepareDefinition(view.content) && view.buildPlainSelectionPages());
-  const auto& mixed = *static_cast<const PageLine&>(*view.lookup->selectionPages[0]->elements[0]).block;
-  assert(mixed.words == std::vector<std::string>({"one", "דהו", "אבג"}));
-  assert(mixed.positions == std::vector<int16_t>({0, 4, 8}));
-  assert(mixed.ranges[1].start > mixed.ranges[2].start);
-  view.lookup->selectionPages.clear();
-  HalMemory::available = 0;
-  assert(!view.buildPlainSelectionPages());
-  HalMemory::available = 1024 * 1024;
-  dictionary.canRead = {};
-  // Short Back restores one entry; long Back waits for release and cancels the entire flow.
+  // English help: kept for the full page, removed for the card, and never taken for part of the Arabic.
+  {
+    const std::string arabic = "<p><b>رغب</b> ر غ ب · فعل</p><p>أحبّ</p><p>ومن معانيه: رغب في الشيء: أراده · رغب عنه: تركه</p>";
+    const std::string full = "<p><b>رغب</b> ر غ ب · فعل</p><p>أحبّ<i>To like — a lot|رَغِبَ الولدُ في اللعب.|The boy wanted to play.</i></p>"
+        "<p>ومن معانيه: رغب في الشيء: أراده<i>To want it</i> · رغب عنه: تركه<i>To turn away: leave it</i></p>";
+    assert(entryLayout::matches(full) && entryLayout::withoutEnglish(full) == arabic);
+    assert(entryLayout::withoutEnglish("<p>an <i>italic</i> word</p>") == "<p>an <i>italic</i> word</p>");
+    std::string_view meaning = "أحبّ<i>To like|مثال|Example</i>";
+    const auto help = entryLayout::takeHelp(meaning);
+    assert(meaning == "أحبّ" && help.english == "To like" && help.example == "مثال" && help.exampleEnglish == "Example");
+    meaning = "أحبّ<i>To like</i>";
+    const auto only = entryLayout::takeHelp(meaning);
+    assert(only.english == "To like" && only.example.empty() && only.exampleEnglish.empty());
+    // The sense of the next word's preposition moves up with its English.
+    const auto about = card::promoteSense(full, 2);
+    assert(about.find("<p>رغب عنه: تركه<i>To turn away: leave it</i></p><p>أحبّ<i>") != std::string::npos);
+    assert(about.find("ومن معانيه: رغب في الشيء: أراده<i>To want it</i></p>") != std::string::npos);
+    assert(card::promoteSense(full, 0) == full && card::promoteSense(full, 5) == full);
+  }
+  // Short Back returns to the word picker; long Back, on release, cancels the entire flow.
   for (const unsigned long heldMs : {999ul, 1000ul, 2000ul}) {
     DictionaryDefinitionActivity backView;
-    backView.lookup = std::make_unique<DictionaryDefinitionActivity::LookupState>(dictionary);
-    backView.lookup->depth = 1;
-    backView.lookup->history[0].query = "same";
-    backView.content.text = dictionary.entries.at(20);
-    assert(backView.prepareDefinition(backView.content));
+    backView.fromBook = true;
     backView.mappedInput.heldMs = heldMs;
-    const unsigned readsBeforeBack = dictionary.reads;
     backView.handleBack();
-    assert(!backView.finished && backView.lookup->depth == 1 && dictionary.reads == readsBeforeBack);
+    assert(!backView.finished);
     backView.mappedInput.released = true;
     backView.handleBack();
-    if (heldMs < 1000) {
-      assert(!backView.finished && backView.lookup->depth == 0);
-    } else {
-      assert(backView.finished && backView.result.isCancelled && dictionary.reads == readsBeforeBack);
-      DictionaryDefinitionActivity parent, reader;
-      parent.onDefinitionResult(backView.result);
-      assert(parent.finished && parent.result.isCancelled);
-      reader.onLookupResult(parent.result);
-      assert(!reader.selectionOpened);
-    }
+    assert(backView.finished && backView.result.isCancelled == (heldMs >= 1000));
+    DictionaryDefinitionActivity parent, reader;
+    parent.onDefinitionResult(backView.result);
+    assert(parent.finished && parent.result.isCancelled == (heldMs >= 1000));
+    reader.onLookupResult(parent.result);
+    assert(reader.selectionOpened == (heldMs < 1000));
   }
   // A non-dictionary viewer still closes normally, even after a long hold.
   DictionaryDefinitionActivity parent, reader;
@@ -511,14 +322,7 @@ int main() {
   const auto restored = lookupReturnSelectionFor(singlePage);
   assert(restored.valid && restored.firstPage == 0 && restored.lastPage == 0 && restored.firstWord == 3 &&
          restored.lastWord == 5);
-  // Long Back also exits at the first definition, where there are no ancestors.
-  DictionaryDefinitionActivity root;
-  root.lookup = std::make_unique<DictionaryDefinitionActivity::LookupState>(dictionary);
-  root.mappedInput.released = true;
-  root.mappedInput.heldMs = 1000;
-  root.handleBack();
-  assert(root.finished && root.result.isCancelled);
-  // Header long-press exits independently of text-selection settings; body long-press still selects.
+  // Header long-press exits independently of text-selection settings; a body long-press does nothing.
   HeaderBackTapTarget::set(4, 4, 32, 32);
   const struct { int x, y; bool header, padded; } longPressTargets[] = {
     {10, 10, true, true},
@@ -532,18 +336,14 @@ int main() {
     SETTINGS.touchReaderControls = controlsEnabled;
     for (const auto& target : longPressTargets) {
       DictionaryDefinitionActivity touchView;
-      touchView.lookup = std::make_unique<DictionaryDefinitionActivity::LookupState>(dictionary);
-      touchView.content.text = dictionary.entries.at(10);
-      assert(touchView.prepareDefinition(touchView.content));
+      touchView.fromBook = true;
       touchView.mappedInput.longPress = true;
       touchView.mappedInput.touchX = target.x;
       touchView.mappedInput.touchY = target.y;
       assert(HeaderBackTapTarget::contains(target.x, target.y) == target.padded);
-      const unsigned readsBeforeTouch = dictionary.reads;
       touchView.handleBack();
-      assert(touchView.mappedInput.contactSuppressed && dictionary.reads == readsBeforeTouch);
+      assert(touchView.mappedInput.contactSuppressed);
       assert(touchView.finished == target.header && touchView.result.isCancelled == target.header);
-      assert(bool(touchView.child) == (!target.header && controlsEnabled));
       if (target.header) {
         DictionaryDefinitionActivity parent, reader;
         parent.onDefinitionResult(touchView.result);
@@ -687,8 +487,6 @@ int main() {
 }
 '''
 
-harness = harness.replace('bool DictionaryDefinitionActivity::prepareDefinition',
-                          plain_scratch + '\nbool DictionaryDefinitionActivity::prepareDefinition', 1)
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
     (path / "navigation.cpp").write_text(harness)
@@ -712,4 +510,4 @@ with tempfile.TemporaryDirectory() as directory:
                     str(ROOT / "lib/Epub/Epub/hyphenation/HyphenationCommon.cpp"),
                     "-o", str(path / "lookup")], check=True)
     subprocess.run([str(path / "lookup")], check=True)
-print("Recursive dictionary navigation checks passed")
+print("Dictionary definition checks passed")

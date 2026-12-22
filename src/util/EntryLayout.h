@@ -17,6 +17,7 @@ struct Fonts {
   int main;
   int body;
   int small;
+  int english;
 };
 
 struct Request {
@@ -29,8 +30,12 @@ struct Request {
 // The four sizes for the current reading font. A size the family lacks falls back to the reading font.
 Fonts fonts(const GfxRenderer& renderer);
 
-// True for entries in the lexicon's shape: Arabic <p> paragraphs with <b> the only other tag, headword first.
+// True for entries in the lexicon's shape: Arabic <p> paragraphs, headword first in <b>, and after a meaning perhaps
+// its English help as <i>explanation</i> or <i>explanation|Arabic example|its English</i>.
 bool matches(const std::string& html);
+
+// The entry with its English help removed; any other text comes back unchanged.
+std::string withoutEnglish(std::string html);
 
 // Fills `pages`; returns false, leaving it empty, when memory runs out. Render the pages with fonts.body.
 bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fonts, const Request& request,

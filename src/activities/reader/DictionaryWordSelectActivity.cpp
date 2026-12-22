@@ -9,7 +9,7 @@
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
 #include "components/UITheme.h"
-#include "util/AiAssist.h"
+#include "util/EntryLayout.h"
 
 namespace {
 
@@ -29,6 +29,16 @@ void DictionaryWordSelectActivity::onEnter() {
 }
 
 void DictionaryWordSelectActivity::performLookup() {
+  if (!entry.empty()) {
+    {
+      RenderLock lock;
+      page.reset();
+    }
+    std::string headword = Dictionary::cleanWord(lookupText.c_str());
+    DictionaryDefinitionActivity::prependLookupHeader(lookupText.c_str(), headword, true, entry);
+    openDefinition(std::move(headword), std::move(entry), true, true);
+    return;
+  }
   {
     RenderLock lock;
     popupMsg = StrId::STR_DICT_LOOKING_UP;
@@ -69,26 +79,7 @@ void DictionaryWordSelectActivity::performLookup() {
       popup = Popup::None;
       page.reset();
     }
-    if (SETTINGS.vocabularyHistoryEnabled && !gloss &&
-        !VocabularyStore::append(vocabulary, lookupText, headword, definition, dict.definitionsAreHtml())) {
-      LOG_ERR("VOCAB", "Could not save successful dictionary lookup");
-    }
-    auto activity = makeUniqueNoThrow<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
-                                                                    std::move(definition), dict.definitionsAreHtml());
-    const bool lookupReady = activity && activity->enableLookup(dict, std::move(lookupText));
-    if (lookupReady && AiAssist::isConfigured()) activity->enableAi(std::move(context));
-    if (!lookupReady) {
-      LOG_ERR("DICT", "OOM: definition activity");
-      popup = Popup::Error;
-      popupMsg = StrId::STR_DICT_LOW_MEMORY;
-      popupTime = millis();
-      requestUpdate();
-      return;
-    }
-    startActivityForResult(std::move(activity), [this](const ActivityResult& result) {
-      setResult(ActivityResult{result});
-      finish();
-    });
+    openDefinition(std::move(headword), std::move(definition), dict.definitionsAreHtml(), !gloss);
     return;
   }
   // Name the failure: a genuine miss is "Not found"; a word that WAS found but
@@ -133,6 +124,29 @@ void DictionaryWordSelectActivity::performLookup() {
   }
   popupTime = millis();
   requestUpdate();
+}
+
+void DictionaryWordSelectActivity::openDefinition(std::string&& headword, std::string&& definition, const bool html,
+                                                  const bool save) {
+  if (SETTINGS.vocabularyHistoryEnabled && save &&
+      !VocabularyStore::append(vocabulary, lookupText, headword, entryLayout::withoutEnglish(definition), html)) {
+    LOG_ERR("VOCAB", "Could not save successful dictionary lookup");
+  }
+  auto activity = makeUniqueNoThrow<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
+                                                                  std::move(definition), html);
+  if (!activity) {
+    LOG_ERR("DICT", "OOM: definition activity");
+    popup = Popup::Error;
+    popupMsg = StrId::STR_DICT_LOW_MEMORY;
+    popupTime = millis();
+    requestUpdate();
+    return;
+  }
+  activity->setFromBook();
+  startActivityForResult(std::move(activity), [this](const ActivityResult& result) {
+    setResult(ActivityResult{result});
+    finish();
+  });
 }
 
 void DictionaryWordSelectActivity::loop() {

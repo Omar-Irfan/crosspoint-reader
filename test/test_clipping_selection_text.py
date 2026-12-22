@@ -22,7 +22,7 @@ memory_guard = "  const auto heap = HalMemory::getDefaultHeap();" + confirm_sour
     "  const auto heap = HalMemory::getDefaultHeap();", 1
 )[1].split("  if (lowMemory ||", 1)[0]
 
-# endsSentence and buildContext (Ask AI background text, card log sentence).
+# endsSentence and buildContext (card log sentence).
 context_source = "namespace {\n\n// True when a word ends a sentence" + source.split(
     "namespace {\n\n// True when a word ends a sentence", 1
 )[1].split("void ClipSelectionActivity::cancel()", 1)[0]
@@ -51,7 +51,6 @@ harness = r"""
 #include <cstdio>
 #include <memory>
 #include <set>
-#include <span>
 #include <string>
 #include <vector>
 #include <BidiUtils.h>
@@ -301,15 +300,14 @@ struct ClipSelectionActivity {
 """ + word_box + action_helpers + r"""
   std::unique_ptr<WordBox[]> words = makeUniqueNoThrow<WordBox[]>(240);
   static constexpr size_t MAX_SELECTABLE_WORDS = 240;
-  enum class Mode { Clip, Lookup, DefinitionLookup };
+  enum class Mode { Clip, Lookup };
   Mode mode = Mode::Clip;
   bool lookupAvailable = true;
   Renderer renderer;
   Input mappedInput;
   std::vector<std::unique_ptr<Page>> pages;
-  std::span<const std::unique_ptr<Page>> borrowedPages;
-  size_t pageCount() const { return borrowedPages.empty() ? pages.size() : borrowedPages.size(); }
-  const Page& pageAt(size_t i) const { return *(borrowedPages.empty() ? pages[i] : borrowedPages[i]); }
+  size_t pageCount() const { return pages.size(); }
+  const Page& pageAt(size_t i) const { return *pages[i]; }
   size_t wordCount = 0;
   uint16_t rowCount = 0;
   int fontId = 0, lineHeight = 16, marginLeft = 0, marginTop = 0;
@@ -496,14 +494,6 @@ int main() {
     assert(cold.words[0].pageOffset == 0);
     assert(cold.words[239].pageOffset == 1);
     assert(cold.renderer.coldMeasurements == 0);
-    cold.mode = ClipSelectionActivity::Mode::DefinitionLookup;
-    cold.borrowedPages = cold.pages;
-    HalMemory::stats = {1024 * 1024, 1024 * 1024};
-    assert(cold.extractWords());
-    assert(cold.wordCount == 360 && cold.words[359].pageOffset == 2);
-    assert(cold.pages[0] && cold.pages[1] && cold.pages[2]);
-    HalMemory::stats = {8192, 4096};
-    assert(!cold.extractWords());
   }
   {
     ClipSelectionActivity dense;
@@ -651,7 +641,7 @@ int main() {
   }
   expect(activity, 0, 239, expected.c_str());
 
-  // Ask AI context: the selection's sentence plus one sentence each side,
+  // Card log context: the selection's sentence plus one sentence each side,
   // where a paragraph start also starts a sentence.
   const char* sentences[] = {"Zero.", "One", "two.", "Three", "four", "five.", "Six", "seven.", "Eight."};
   activity.wordCount = std::size(sentences);

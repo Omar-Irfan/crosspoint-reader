@@ -86,34 +86,7 @@ shown wrong.
 
 ## Phrase Gloss
 
-When a selected phrase is not itself a dictionary entry, each word (up to 16) is looked up on its own. The definition screen lists the words in order, each followed by its dictionary form when that differs (`العابدين — عابد`) and the first lines of its definition. Lines that only name another form of a word (`plural of …`, `jussive of …`) are skipped when the entry has real meanings, and with the word breakdown the section of the entry matching the word's stem is used. With a merged dictionary, each word's lines start with the name of the source they came from (`[Wiktionary]`): the first source in the merged entry that has the word. A word with no entry is shown alone with a trailing dash. If no word is found, **Not found** appears. Glossed phrases are not saved to the vocabulary history. Selecting a phrase inside a definition glosses it the same way, and **Back** returns to the gloss.
-
-## Ask AI
-
-An optional on-demand explanation from the Claude or Gemini API, for when the dictionary entry is not enough. It is off unless the SD card holds `/.crosspoint/ai.json`:
-
-```json
-{"api_key": "sk-ant-...", "provider": "anthropic", "model": "claude-opus-5-5", "explain": "arabic"}
-```
-
-Only `api_key` is required.
-
-- `provider`: `anthropic` (default) or `gemini`. With Gemini, use a Google AI Studio key.
-- `model`: defaults to `claude-sonnet-5-5` for Anthropic and `gemini-3.8-flash` for Gemini. Any model name the provider accepts works; check the provider's current model list and prices.
-- `explain`: `arabic` (default) or `english`, the language of the first explanation.
-
-The reply shows what you selected in bold, so it is always front and centre, and under it the explanation. In Arabic that is two short lines: **المختار**, the meaning of the whole selection (a word, phrase or sentence) in this context with the root of a hard word, and **المقصود**, the point and any nuance a learner could miss. In English it is a literal-leaning **Translation** and then an **Explanation**. The model sees the selection and, labelled as background only, the text around it: the selection's sentence plus one sentence before and one after (up to 60 words either side, and never from before the current page). It uses that text to understand the selection but explains only the selection, and only the selection is shown. It is told not to credit the author with a view the text does not show, and to say "لا أجزم" instead of guessing. Answers assume a reader who knows the religion's basics, skip i'rab, and write honorifics as ﷺ and ﷻ.
-
-With the file present, the definition screen's Confirm hint reads **Look/AI**: press Confirm to select words as usual, or **hold Confirm** to ask about the word or phrase you looked up. On touch devices you can also tap **Ask AI** at the right end of the definition's header. The reader joins Wi-Fi (showing the network list if not connected) and sends the selected text to the chosen provider's API (Anthropic or Google), together with the text around it, from the current page onward (not for words looked up from inside a definition). Nothing is sent unless you ask.
-
-The answer screen offers the other language: press Confirm, or tap **English** / **Arabic** at the right end of the header on touch devices, to ask the same question again in that language. The last answers fetched (six, or two on devices without PSRAM) are kept while the definition is open, so switching back, or asking about the same text again, shows them without a new request; they are discarded when you return to the book.
-
-Wi-Fi stays on while the definition is open, so further questions are quick. When you leave the definition the reader turns Wi-Fi off and briefly restarts into your book, as after any other Wi-Fi feature, to free the memory the connection used.
-
-- Each request is billed to the key's account; check the provider's terms for how prompts are used, especially on free tiers. Use a key with a spending limit: anyone with the SD card can read it. The web file manager never serves or replaces `ai.json`, so copy it to the card directly.
-- Both services' connections are checked against the Google Trust Services and GlobalSign root certificates, so the clock must be set. The reader syncs it over Wi-Fi when needed and shows **Clock not set** if it cannot.
-- **AI key rejected**: the API refused the key (HTTP 401/403, or Gemini's invalid-key error). **AI declined**: the model refused to answer. **No AI key**: the config file is missing or has no key. **Not Enough Memory**: too little free memory for the secure connection. **AI request failed**: Wi-Fi was cancelled or could not connect, or another network or response error.
-- After adding the file for the first time, restart the reader (or let it sleep and wake) so the **Look/AI** hint appears. Once enabled, the file is read again for each request.
+When a selected phrase is not itself a dictionary entry, each word (up to 16) is looked up on its own. The definition screen lists the words in order, each followed by its dictionary form when that differs (`العابدين — عابد`) and the first lines of its definition. Lines that only name another form of a word (`plural of …`, `jussive of …`) are skipped when the entry has real meanings, and with the word breakdown the section of the entry matching the word's stem is used. With a merged dictionary, each word's lines start with the name of the source they came from (`[Wiktionary]`): the first source in the merged entry that has the word. A word with no entry is shown alone with a trailing dash. If no word is found, **Not found** appears. Glossed phrases are not saved to the vocabulary history.
 
 ## Card Lookups
 
@@ -125,11 +98,13 @@ Successful lookups started from a book page are appended to `/Vocabulary.txt` at
 
 The file uses UTF-8 **JSON Lines**: one JSON object per line, versioned with `"v":1`. Each record has a random `id`, `word` (selected text), `headword` (dictionary match), `definition` (plain text), and `timestamp` (Unix seconds, or `null` when the clock is unavailable). It also includes `title`, `author`, `series`, `series_index`, `chapter`, `page` (1-based chapter page), `spine` (0-based EPUB spine index), and `start_offset` (EPUB source offset, or `null` when unavailable). Missing series information is represented by an empty name and a `null` index. Definitions are limited to 2 KiB, looked-up words and matched headwords to 160 UTF-8 bytes each, and book fields to bounded lengths. The `definition_truncated` boolean indicates whether the definition (but not the word or headword) was shortened; when possible the saved definition ends at a complete line. HTML dictionary definitions are converted to plain text.
 
-Repeated lookups are recorded separately. Positions reflect the reader layout at lookup time and may change when the book is reflowed. The `chapter` title is resolved from the selected word's rendered page, not its exact offset: if two TOC chapter boundaries share a page, the title may refer to the later chapter rather than the one containing the word. Lookups made from inside a dictionary definition are not currently included.
+Repeated lookups are recorded separately. Positions reflect the reader layout at lookup time and may change when the book is reflowed. The `chapter` title is resolved from the selected word's rendered page, not its exact offset: if two TOC chapter boundaries share a page, the title may refer to the later chapter rather than the one containing the word.
 
 ## The Definition Screen
 
 When a word is found, the definition screen shows the matched headword at the top and the definition text below, with a page counter for long definitions. A word that maps to several definitions shows them one after another, each labelled with its headword. Definitions that exceed the remaining size limit are skipped, and later definitions are still considered. If no labelled definition fits, the first definition is shown alone without an extra label.
+
+Opened from a word card, the screen shows the same entry as the card, with its meanings in the same order. An entry in the Arabic lexicon's shape can carry English help, which the card leaves out: after a meaning, `<i>explanation</i>`, or `<i>explanation|Arabic example|its English</i>` for the main meaning. The explanation is drawn under its meaning and the example below that.
 
 HTML dictionaries (`sametypesequence=h`) and XDXF dictionaries (`sametypesequence=x`) use the EPUB text-layout engine for supported formatting such as headings, bold, italics, lists, and line breaks. Unrecognized tags keep their text without special formatting. Images and CSS styling are ignored. Definitions that are too large or cannot be parsed or laid out within the available memory fall back to plain text.
 
@@ -137,12 +112,9 @@ A readable `.ifo` file with a missing or empty `sametypesequence` enables the ty
 
 Inline entries with only empty or binary fields are skipped. If all matching entries are empty, the lookup reports no match.
 
-Definitions and Ask AI answers are drawn in your reading font, capped at 18 pt so a large book size does not make lookups unwieldy. Dictionaries may use IPA symbols (e.g. `ˈ ː ɹ ɪ ʊ`…) as pronunciation guide, which built-in reader fonts do not include, so they are shown as `�`. To see them, install an [SD card font](./sd-card-fonts.md) that covers IPA and select it as the reading font.
+Definitions are drawn in your reading font, capped at 18 pt so a large book size does not make lookups unwieldy. Dictionaries may use IPA symbols (e.g. `ˈ ː ɹ ɪ ʊ`…) as pronunciation guide, which built-in reader fonts do not include, so they are shown as `�`. To see them, install an [SD card font](./sd-card-fonts.md) that covers IPA and select it as the reading font.
 
 - **Left/Right** or side **Up/Down** — previous / next page
-- **Confirm** — select words or a phrase inside the definition, then choose **Look Up**
-- **Long press on text** — select the touched word on touchscreen devices when touch reader controls are enabled
-- **Back during selection** — cancel selection
 - **Back while reading a definition** — return to the previous definition. At the first definition, touchscreen devices return to reading; buttons-only devices return to book word selection
 - **Long Back while reading a definition** — hold **Back** for at least one second, then release to close all definitions and return directly to reading
 - **Long press the header Back arrow** — close all definitions and return directly to reading on touchscreen devices, even when touch reader controls are disabled

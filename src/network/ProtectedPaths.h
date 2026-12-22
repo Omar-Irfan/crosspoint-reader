@@ -9,7 +9,7 @@
 // manifest may read or write: their passwords are obfuscated with a device
 // key, so the files must stay on the device. Mirrors the getFilePath() of
 // WifiCredentialStore, OpdsServerStore and KOReaderCredentialStore, plus the
-// Ask AI key file (AiAssist). Prefix match, so the stores' temp/backup
+// Key file of the removed Ask AI feature, which may still be on the card. Prefix match, so the stores' temp/backup
 // siblings are covered too.
 namespace protectedpaths {
 
