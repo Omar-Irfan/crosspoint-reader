@@ -22,6 +22,10 @@
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "util/AiAssist.h"
+#include "util/BookLexiconFormat.h"
+#include "ReaderUtils.h"
+#include "util/DictHtmlPages.h"
+#include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
 #include "util/WordSelectionInput.h"
 
@@ -120,6 +124,17 @@ void ClipSelectionActivity::onEnter() {
     }
     selected = rangeStart = hit;
     ignoreInitialTouch = true;
+  }
+  if (mode != Mode::Clip && lookupAvailable && !mappedInput.hasTouch()) {
+    peekEnabled = true;
+    if (peekSource) {
+      peekDictReady = true;
+    } else {
+      peekDictReady = peekDict.open(SETTINGS.dictionaryName);
+      if (peekDictReady && peekDict.needsIndex()) peekDictReady = peekDict.buildIndex();
+    }
+    peekLexicon.open(bookLexiconPath);
+    runPeek();
   }
   requestUpdate();
 }
@@ -348,7 +363,416 @@ void ClipSelectionActivity::selectIndex(const int index) {
   if (index < 0 || index >= static_cast<int>(wordCount) || index == selected) return;
   selected = index;
   currentPageOffset = words[selected].pageOffset;
+  schedulePeek();
   requestUpdate();
+}
+
+void ClipSelectionActivity::schedulePeek() {
+  if (!peekEnabled) return;
+  peekDueAt = millis() + PEEK_DELAY_MS;
+  if (peekDueAt == 0) peekDueAt = 1;
+}
+
+namespace {
+
+// Text between <p> and </p>, in order.
+std::vector<std::string> peekParagraphs(const std::string& html) {
+  std::vector<std::string> out;
+  size_t at = 0;
+  while ((at = html.find("<p>", at)) != std::string::npos) {
+    const size_t end = html.find("</p>", at + 3);
+    if (end == std::string::npos) break;
+    out.emplace_back(html, at + 3, end - at - 3);
+    at = end + 4;
+  }
+  return out;
+}
+
+// Plain text for drawText: tags dropped, the entities the exporter writes decoded.
+std::string peekPlain(const std::string& html) {
+  std::string out;
+  bool tag = false;
+  for (size_t i = 0; i < html.size(); ++i) {
+    const char c = html[i];
+    if (c == '<') tag = true;
+    else if (c == '>') tag = false;
+    else if (!tag) {
+      static constexpr struct { const char* name; char value; } ENTITIES[] = {
+          {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&#x27;", '\''}};
+      bool decoded = false;
+      for (const auto& entity : ENTITIES) {
+        if (html.compare(i, strlen(entity.name), entity.name) == 0) {
+          out += entity.value;
+          i += strlen(entity.name) - 1;
+          decoded = true;
+          break;
+        }
+      }
+      if (!decoded) out += c;
+    }
+  }
+  while (!out.empty() && out.back() == ' ') out.pop_back();
+  while (!out.empty() && out.front() == ' ') out.erase(0, 1);
+  return out;
+}
+
+bool isSingleArabicLetter(const std::string& token) {
+  return token.size() == 2 && (static_cast<uint8_t>(token[0]) & 0xFC) == 0xD8;
+}
+
+// Harakat, shadda, sukun, dagger alif and tatweel removed; hamza-carrying alifs written as bare alif.
+std::string peekBare(const std::string& text) {
+  std::string out;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const auto c = static_cast<uint8_t>(text[i]);
+    if (i + 1 < text.size()) {
+      const auto d = static_cast<uint8_t>(text[i + 1]);
+      if (c == 0xD9 && ((d >= 0x8B && d <= 0x92) || d == 0xB0 || d == 0x80)) {
+        ++i;
+        continue;
+      }
+      if (c == 0xD8 && (d == 0xA2 || d == 0xA3 || d == 0xA5)) {
+        out += "\xD8\xA7";
+        ++i;
+        continue;
+      }
+    }
+    out += static_cast<char>(c);
+  }
+  return out;
+}
+
+// Which preposition a bare word is or carries: 1 في, 2 عن, 3 على, 4 إلى, 5 من, 6 بـ, 7 لـ; 0 none.
+// `formula` also accepts dictionary formulas such as بكذا and بالشيء, which only occur in definition labels.
+int prepositionClass(const std::string& word, const bool formula) {
+  static constexpr const char* SUFFIXES[] = {"", "ه", "ها", "هم", "هما", "هن", "ك", "كم", "ي", "نا"};
+  static constexpr struct { const char* base; int cls; } BASES[] = {
+      {"في", 1}, {"عن", 2}, {"علي", 3}, {"الي", 4}, {"من", 5}, {"ب", 6}, {"ل", 7}};
+  if (word == "على") return 3;
+  if (word == "الى") return 4;
+  for (const auto& base : BASES) {
+    for (const char* suffix : SUFFIXES) {
+      if (word == std::string(base.base) + suffix && !(base.cls >= 3 && base.cls <= 4 && suffix[0] == '\0')) return base.cls;
+    }
+  }
+  if (word.rfind("بال", 0) == 0) return 6;
+  if (word.rfind("لل", 0) == 0) return 7;
+  if (formula && (word == "بكذا" || word == "بفلان")) return 6;
+  if (formula && (word == "لكذا" || word == "لفلان")) return 7;
+  return 0;
+}
+
+// True when a card line is a verb + preposition sense ("رغب عنه: زهد فيه") using preposition class `cls`.
+bool lineUsesPreposition(const std::string& line, const int cls) {
+  const size_t colon = line.find(':');
+  if (colon == std::string::npos || line.rfind("<b>", 0) == 0) return false;
+  const std::string label = peekBare(peekPlain(line.substr(0, colon)));
+  if (label.rfind("ومن", 0) == 0 || label.rfind("او ", 0) == 0 || label.rfind("عند", 0) == 0 ||
+      label.rfind("في ", 0) == 0 || label.rfind("عامية", 0) == 0)
+    return false;
+  size_t at = label.find(' ');  // the first word is the verb itself
+  int words = 1;
+  while (at != std::string::npos) {
+    size_t next = label.find(' ', at + 1);
+    const std::string token = label.substr(at + 1, next == std::string::npos ? std::string::npos : next - at - 1);
+    if (!token.empty() && prepositionClass(token, true) == cls) return true;
+    if (++words > 5) return false;
+    at = next;
+  }
+  return false;
+}
+
+int peekPageHeight(const GfxRenderer& renderer, const Page& page, const int fontId) {
+  int bottom = 0;
+  for (const auto& element : page.elements) bottom = std::max(bottom, static_cast<int>(element->yPos));
+  return bottom + renderer.getLineHeight(fontId);
+}
+
+}  // namespace
+
+// Splits a card into headword, root box, main meaning and the other lines. The card's last line names its source
+// (a dictionary, or our own short sharh); the peek leaves it to the full entry.
+bool ClipSelectionActivity::splitPeek(const std::string& definition, std::string& main, std::string& rest) {
+  auto paragraphs = peekParagraphs(definition);
+  if (paragraphs.empty()) return false;
+  if (paragraphs.size() > 2) {
+    const std::string& last = paragraphs.back();
+    if (last.find("<b>") == std::string::npos &&
+        (last.find("معجم") != std::string::npos || last.find("من إعدادنا") != std::string::npos))
+      paragraphs.pop_back();
+  }
+  // Readers take the first sense they see: when the next word is a preposition that one of the verb's lines uses,
+  // that line becomes the main meaning and the general one moves down.
+  // The sense may be a line of its own or one item of the «ومن معانيه: a · b» list.
+  if (peekNextPrep != 0 && paragraphs.size() > 2) {
+    static const std::string LIST = "ومن معانيه: ";
+    static const std::string DOT = " · ";
+    std::string promoted;
+    for (size_t i = 2; i < paragraphs.size() && promoted.empty(); ++i) {
+      std::string& line = paragraphs[i];
+      if (line.rfind(LIST, 0) != 0) {
+        if (lineUsesPreposition(line, peekNextPrep)) {
+          promoted = std::move(line);
+          paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
+        }
+        continue;
+      }
+      size_t start = LIST.size();
+      while (start < line.size()) {
+        size_t end = line.find(DOT, start);
+        if (end == std::string::npos) end = line.size();
+        const std::string item = line.substr(start, end - start);
+        if (lineUsesPreposition(item, peekNextPrep)) {
+          promoted = item;
+          // Remove the item and one separator next to it; drop the line when nothing is left.
+          const size_t cutStart = start > LIST.size() ? start - DOT.size() : start;
+          const size_t cutEnd = start > LIST.size() || end == line.size() ? end : end + DOT.size();
+          line.erase(cutStart, cutEnd - cutStart);
+          if (line.size() <= LIST.size()) paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
+          break;
+        }
+        start = end + DOT.size();
+      }
+    }
+    if (!promoted.empty()) paragraphs.insert(paragraphs.begin() + 1, std::move(promoted));
+  }
+  const std::string& header = paragraphs[0];
+  const size_t boldStart = header.find("<b>");
+  const size_t boldEnd = header.find("</b>");
+  if (boldStart != std::string::npos && boldEnd != std::string::npos && boldEnd > boldStart) {
+    peekHead = peekPlain(header.substr(boldStart + 3, boldEnd - boldStart - 3));
+    // After the headword: the root as spaced single letters ("ط ل ب"), then "· meta" such as اسم, فعل or عامية.
+    std::string after = peekPlain(header.substr(boldEnd + 4));
+    std::string root;
+    std::string meta;
+    size_t at = 0;
+    bool inRoot = true;
+    while (at < after.size()) {
+      size_t next = after.find(' ', at);
+      if (next == std::string::npos) next = after.size();
+      const std::string token = after.substr(at, next - at);
+      at = next + 1;
+      if (token.empty()) continue;
+      if (inRoot && isSingleArabicLetter(token)) {
+        if (!root.empty()) root += ' ';
+        root += token;
+        continue;
+      }
+      inRoot = false;
+      if (token == "·" || token == ":") continue;
+      if (!meta.empty()) meta += ' ';
+      meta += token;
+    }
+    if (!root.empty()) {
+      peekBox = "الجذر: " + root;
+    } else {
+      peekBox = meta;
+    }
+  } else {
+    peekHead = peekPlain(header);
+  }
+  if (paragraphs.size() > 1) main = "<p>" + paragraphs[1] + "</p>";
+  // The other lines, one per entry, separated by '\n' (laid out one by one so each gets a full-width rule).
+  for (size_t i = 2; i < paragraphs.size() && i < 2 + MAX_PEEK_LINES; ++i) {
+    if (i > 2) rest += '\n';
+    rest += "<p>" + paragraphs[i] + "</p>";
+  }
+  return true;
+}
+
+// The nearest word before (-1) or after (1) this one in reading order that has Arabic letters, or -1.
+int ClipSelectionActivity::neighbourInText(const int index, const int direction) const {
+  if (words[index].startOffset == UINT32_MAX) return -1;
+  int best = -1;
+  for (int i = 0; i < static_cast<int>(wordCount); ++i) {
+    if (words[i].startOffset == UINT32_MAX) continue;
+    const bool beyond = direction > 0 ? words[i].startOffset > words[index].startOffset
+                                      : words[i].startOffset < words[index].startOffset;
+    if (!beyond) continue;
+    if (best >= 0 && (direction > 0 ? words[i].startOffset >= words[best].startOffset
+                                    : words[i].startOffset <= words[best].startOffset))
+      continue;
+    if (!bookLexicon::letters(words[i].text).empty()) best = i;
+  }
+  return best;
+}
+
+// Looks the cursor word up and lays its card out. Called with the render lock held.
+void ClipSelectionActivity::runPeek() {
+  peekDueAt = 0;
+  peekWord = selected;
+  const unsigned long started = millis();
+  peekFound = false;
+  peekPages.clear();
+  peekMain.clear();
+  peekHead.clear();
+  peekBox.clear();
+  if ((!peekDictReady && !peekLexicon.isOpen()) || selected < 0 || selected >= static_cast<int>(wordCount)) return;
+  std::string text;
+  if (!buildSelectedText(selected, selected, text) || text.empty()) return;
+  std::string definition;
+  std::string headword;
+  Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
+  Dictionary& dictionary = peekSource ? *peekSource : peekDict;
+  bool prepared = false;
+  if (peekLexicon.isOpen()) {
+    std::string before;
+    std::string after;
+    const int previous = neighbourInText(selected, -1);
+    const int following = neighbourInText(selected, 1);
+    if (previous >= 0) buildSelectedText(previous, previous, before);
+    if (following >= 0) buildSelectedText(following, following, after);
+    prepared = peekLexicon.lookup(before, text, after, definition);
+  }
+  if (!prepared && (!peekDictReady || !dictionary.lookup(text.c_str(), definition, headword, &result))) return;
+  // The word after the cursor in reading order, for verb + preposition senses.
+  peekNextPrep = 0;
+  if (!prepared && words[selected].endOffset != UINT32_MAX) {
+    int next = -1;
+    for (int i = 0; i < static_cast<int>(wordCount); ++i) {
+      if (words[i].startOffset == UINT32_MAX || words[i].startOffset <= words[selected].endOffset) continue;
+      if (next < 0 || words[i].startOffset < words[next].startOffset) next = i;
+    }
+    std::string nextText;
+    if (next >= 0 && buildSelectedText(next, next, nextText)) {
+      // Drop trailing punctuation (، ؛ and ASCII) so "عن،" still counts.
+      for (bool trimmed = true; trimmed && !nextText.empty();) {
+        trimmed = false;
+        if (std::strchr(".,;:!?)\"'", nextText.back())) {
+          nextText.pop_back();
+          trimmed = true;
+        } else if ((nextText.size() >= 2 && static_cast<uint8_t>(nextText[nextText.size() - 2]) == 0xD8 &&
+                    (static_cast<uint8_t>(nextText.back()) == 0x8C || static_cast<uint8_t>(nextText.back()) == 0x9B)) ||
+                   (nextText.size() >= 2 && static_cast<uint8_t>(nextText[nextText.size() - 2]) == 0xC2 &&
+                    static_cast<uint8_t>(nextText.back()) == 0xBB)) {  // ، ؛ »
+          nextText.resize(nextText.size() - 2);
+          trimmed = true;
+        }
+      }
+      peekNextPrep = prepositionClass(peekBare(nextText), false);
+    }
+  }
+  std::string main;
+  std::string rest;
+  if (!splitPeek(definition, main, rest)) return;
+  if (peekHead.empty()) peekHead = headword;
+
+  // Sizes follow the mockup: headword about 1.7x the reading size, main meaning 1.3x, other lines at the
+  // dictionary size. A size the family lacks falls back to the next one down, or the reading font.
+  const int readerFont = SETTINGS.getReaderFontId();
+  const float point = SETTINGS.fontPointSize;
+  auto scaled = [&](const float target) {
+    if (target <= point) return readerFont;
+    const int font = renderer.resolveFontVariant(readerFont, (target + 0.01f) / point);
+    return font != 0 ? font : readerFont;
+  };
+  peekHeadFont = scaled(std::min(30.0f, point * 1.7f));
+  peekMainFont = scaled(std::min(24.0f, point * 1.3f));
+  peekRestFont = dictionaryfont::fontId(renderer);
+
+  const Rect card = peekRect(false);
+  const int width = card.width - 2 * UITheme::getInstance().getMetrics().contentSidePadding;
+  if (!main.empty() &&
+      !buildDictionaryHtmlPages(renderer, main, static_cast<uint16_t>(width), static_cast<uint16_t>(card.height),
+                                peekMain, peekMainFont))
+    peekMain.clear();
+  size_t at = 0;
+  while (at < rest.size()) {
+    size_t end = rest.find('\n', at);
+    if (end == std::string::npos) end = rest.size();
+    std::vector<std::unique_ptr<Page>> line;
+    if (buildDictionaryHtmlPages(renderer, rest.substr(at, end - at), static_cast<uint16_t>(width),
+                                 static_cast<uint16_t>(card.height), line, peekRestFont) &&
+        !line.empty())
+      peekPages.push_back(std::move(line[0]));
+    at = end + 1;
+  }
+  peekFound = true;
+  LOG_INF("CLIP", "Peek card laid out in %lu ms%s", millis() - started, prepared ? " (prepared)" : "");
+}
+
+bool ClipSelectionActivity::peekOnTop() const {
+  if (!wordCount) return false;
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const WordBox& cursor = words[selected];
+  return cursor.y + textOffset() + cursor.height / 2 > safe.y + safe.height / 2;
+}
+
+Rect ClipSelectionActivity::peekRect(const bool top) const {
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int height = safe.height * 9 / 20;
+  int edge = top ? safe.y + height : safe.y + safe.height - height;
+  // Move the card's edge into the gap between two text rows, so no line of the book shows cut in half.
+  const int offset = wordCount ? textOffset() : 0;
+  for (size_t i = 0; i < wordCount; ++i) {
+    const WordBox& word = words[i];
+    if (word.pageOffset != currentPageOffset) continue;
+    const int wordTop = word.y + offset;
+    const int wordBottom = wordTop + word.height;
+    if (wordTop < edge && wordBottom > edge) edge = top ? std::min(edge, wordTop - 2) : std::max(edge, wordBottom + 2);
+  }
+  return top ? Rect{safe.x, safe.y, safe.width, edge - safe.y}
+             : Rect{safe.x, edge, safe.width, safe.y + safe.height - edge};
+}
+
+void ClipSelectionActivity::drawPeek() const {
+  const bool top = peekOnTop();
+  const Rect card = peekRect(top);
+  const int pad = UITheme::getInstance().getMetrics().contentSidePadding;
+  constexpr int RULE = 3;
+  renderer.fillRect(card.x, card.y, card.width, card.height, false);
+  renderer.fillRect(card.x, top ? card.y + card.height - RULE : card.y, card.width, RULE, true);
+  const auto clip = renderer.getClipRect();
+  const int innerTop = card.y + (top ? 0 : RULE);
+  const int innerBottom = card.y + card.height - (top ? RULE : 0);
+  renderer.setClipRect(card.x, innerTop, card.width, innerBottom - innerTop);
+  const int left = card.x + pad;
+  const int right = card.x + card.width - pad;
+
+  if (!peekFound) {
+    if (peekWord >= 0 && peekDueAt == 0) {
+      const char* message = peekDictReady ? tr(STR_DICT_NOT_FOUND) : tr(STR_DICT_ERROR);
+      renderer.drawCenteredText(SETTINGS.getReaderFontId(), card.y + card.height / 2 - lineHeight / 2, message, true);
+    }
+    renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+    return;
+  }
+
+  // Header row: headword on the right (the text runs right to left), root in a rounded box on the left.
+  int y = innerTop + 8;
+  const int headHeight = renderer.getLineHeight(peekHeadFont);
+  const int headWidth = renderer.getTextWidth(peekHeadFont, peekHead.c_str(), EpdFontFamily::BOLD);
+  renderer.drawText(peekHeadFont, right - headWidth, y, peekHead.c_str(), true, EpdFontFamily::BOLD);
+  if (!peekBox.empty()) {
+    const int boxFont = SETTINGS.getReaderFontId();
+    const int boxText = renderer.getTextWidth(boxFont, peekBox.c_str());
+    const int boxHeight = renderer.getLineHeight(boxFont) + 6;
+    const int boxWidth = boxText + 24;
+    const int boxY = y + (headHeight - boxHeight) / 2;
+    if (left + boxWidth < right - headWidth - 12) {
+      renderer.drawRoundedRect(left, boxY, boxWidth, boxHeight, 2, 8, true);
+      renderer.drawText(boxFont, left + 12, boxY + 3, peekBox.c_str(), true);
+    }
+  }
+  y += headHeight + 2;
+
+  auto drawPage = [&](const Page& page, const int font) {
+    auto scope = renderer.getFontCacheManager()->createPrewarmScope();
+    page.render(renderer, font, left, y);
+    scope.endScanAndPrewarm();
+    page.render(renderer, font, left, y);
+    y += peekPageHeight(renderer, page, font);
+  };
+  if (!peekMain.empty()) drawPage(*peekMain[0], peekMainFont);
+  for (const auto& line : peekPages) {
+    // Only whole lines: one that would run under the card's edge is left to the full entry (More).
+    if (y + 10 + peekPageHeight(renderer, *line, peekRestFont) > innerBottom) break;
+    y += 4;
+    renderer.drawLine(left, y, right, y, true);
+    y += 6;
+    drawPage(*line, peekRestFont);
+  }
+  renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
 }
 
 void ClipSelectionActivity::moveToPage(const int pageOffset) {
@@ -544,6 +968,10 @@ void ClipSelectionActivity::loopButtons() {
 
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
+  if (peekDueAt && pendingButtonCount == 0 && static_cast<long>(millis() - peekDueAt) >= 0) {
+    runPeek();
+    requestUpdate();
+  }
   size_t processed = 0;
   while (processed < pendingButtonCount) {
     if (handleButtons(pendingButtons[processed++])) break;
@@ -707,6 +1135,7 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
   }
 
   if (buttons & Input::INPUT_CONFIRM) {
+    if (peekEnabled) rangeStart = selected;  // the peek has no separate Select step: Confirm opens the full entry
     confirmSelection(isLookup() ? ClippingResult::Action::Lookup : ClippingResult::Action::Clip);
     return true;
   }
@@ -813,6 +1242,7 @@ bool ClipSelectionActivity::renderIncremental() {
   if (selected < 0 || selected >= static_cast<int>(wordCount)) return false;
   const bool startingRange = lastRenderedRangeStart < 0 && rangeStart == selected && selected == lastRenderedSelected;
   if (rangeStart != lastRenderedRangeStart && !startingRange) return false;
+  if (peekEnabled && (peekWord != peekRenderedWord || peekOnTop() != peekRenderedTop)) return false;
   if (selected == lastRenderedSelected && rangeStart == lastRenderedRangeStart) return true;
 
   const int firstOld =
@@ -847,8 +1277,20 @@ bool ClipSelectionActivity::renderIncremental() {
       }
     }
   }
+  // The focus outline sits 3 px outside the word box (drawSelection): repaint that margin too, or moving away
+  // leaves pieces of the old outline behind.
+  const int outline = UITheme::getInstance().getMetrics().wordFocusBorder + 4;
+  left -= outline;
+  top -= outline;
+  right += outline;
+  bottom += outline;
   const auto clip = renderer.getClipRect();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  if (peekEnabled) {  // never paint page text over the card
+    const Rect card = peekRect(peekRenderedTop);
+    if (peekRenderedTop) top = std::max(top, card.y + card.height);
+    else bottom = std::min(bottom, card.y);
+  }
   left = std::max({left, clip[0], safe.x});
   top = std::max({top, clip[1], safe.y});
   right = std::min({right, clip[0] + clip[2], safe.x + safe.width});
@@ -864,8 +1306,8 @@ bool ClipSelectionActivity::renderIncremental() {
     renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   }
   const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)), tr(STR_DIR_LEFT),
-      tr(STR_DIR_RIGHT));
+      tr(STR_BACK), peekEnabled ? tr(STR_MORE) : rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
+      tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   lastRenderedSelected = selected;
@@ -926,12 +1368,21 @@ void ClipSelectionActivity::render(RenderLock&&) {
   pageAt(currentPageOffset).render(renderer, fontId, marginLeft + offsetX, marginTop + offset);
   if (wordCount != 0) drawSelection();
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+  if (peekEnabled) drawPeek();
 
   const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)), tr(STR_DIR_LEFT),
-      tr(STR_DIR_RIGHT));
+      tr(STR_BACK), peekEnabled ? tr(STR_MORE) : rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)),
+      tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer();
+  if (peekEnabled && lastRenderedPageOffset >= 0) {
+    // Card changes repaint half the screen: clear e-ink ghosting as often as the reader does on page turns.
+    if (peekUntilFullRefresh == 0) peekUntilFullRefresh = SETTINGS.getRefreshFrequency();
+    ReaderUtils::displayWithRefreshCycle(renderer, peekUntilFullRefresh);
+  } else {
+    renderer.displayBuffer();
+  }
+  peekRenderedWord = peekWord;
+  peekRenderedTop = peekEnabled && peekOnTop();
 
   lastRenderedPageOffset = currentPageOffset;
   lastRenderedTextOffset = offset;

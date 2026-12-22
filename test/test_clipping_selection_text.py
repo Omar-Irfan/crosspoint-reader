@@ -245,7 +245,7 @@ void Page::render(Renderer& renderer, int font, int x, int y) const {
     if (line->getTag() == TAG_PageLine) line->block.render(renderer, font, x + line->xPos, y + line->yPos);
 }
 struct HalDisplay { static constexpr int FAST_REFRESH = 0; };
-enum { STR_BACK, STR_SELECT, STR_LOOKUP, STR_DONE, STR_DIR_LEFT, STR_DIR_RIGHT };
+enum { STR_BACK, STR_SELECT, STR_LOOKUP, STR_DONE, STR_DIR_LEFT, STR_DIR_RIGHT, STR_MORE };
 #define tr(x) x
 struct Theme {
   static Theme& getInstance() { static Theme theme; return theme; }
@@ -319,6 +319,10 @@ struct ClipSelectionActivity {
   struct Popup { bool isActive() const { return false; } } actionPopup;
   int lastRenderedPageOffset = 0, lastRenderedSelected = 0, lastRenderedRangeStart = -1;
   int lastRenderedTextOffset = 0, lastRenderedTextXOffset = 0;
+  bool peekEnabled = false, peekRenderedTop = false;  // peek card off in these tests
+  int peekWord = -1, peekRenderedWord = -1;
+  bool peekOnTop() const { return false; }
+  Rect peekRect(bool) const { return {}; }
   bool buildSelectedText(int first, int last, std::string& text) const;
   void buildContext(int first, int last, std::string& out) const;
   bool extractWords();

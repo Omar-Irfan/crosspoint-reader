@@ -49,6 +49,9 @@ struct ClipSelectionActivity {
     return false;
   }
   void loopButtons();
+  unsigned long peekDueAt = 0;  // peek card: no lookup in this test
+  void runPeek() {}
+  void requestUpdate() {}
 """ + members + "};\n" + method + r"""
 int main() {
   ClipSelectionActivity activity;
