@@ -19,6 +19,13 @@ inline int keepVisible(const int position, const int extent, const int start, co
   return position < start ? start - position : std::min(0, start + size - position - extent);
 }
 
+// Moves the edge of a card that starts at the screen's middle clear of a text row crossing it. Only rows across the
+// middle count: tall rows overlap each other, and following them one by one would eat the whole card.
+inline int cardEdge(const int edge, const int middle, const int rowTop, const int rowHeight, const bool cardOnTop) {
+  if (rowTop >= middle || rowTop + rowHeight <= middle) return edge;
+  return cardOnTop ? std::min(edge, rowTop - 2) : std::max(edge, rowTop + rowHeight + 2);
+}
+
 inline bool atBottomEdge(const Rect safe, const int lineHeight, const int x, const int y) {
   return x >= safe.x && x < safe.x + safe.width && y >= safe.y + safe.height - lineHeight;
 }

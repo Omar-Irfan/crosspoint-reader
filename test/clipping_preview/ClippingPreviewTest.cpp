@@ -204,6 +204,16 @@ TEST(SelectionGeometry, ToolbarOverlaysAtTopAndStaysInsideEveryOrientedSafeArea)
   }
 }
 
+TEST(SelectionGeometry, CardKeepsHalfTheScreenWhenTallRowsOverlap) {
+  // A 28 pt book: rows every 59 px, boxes 79 px tall, on an 800 px screen.
+  for (const bool cardOnTop : {false, true}) {
+    int edge = 400;
+    for (int y = 10; y < 800; y += 59) edge = selectionGeometry::cardEdge(edge, 400, y, 79, cardOnTop);
+    EXPECT_GE(cardOnTop ? edge : 800 - edge, 300);
+    EXPECT_NE(edge, 400);  // still clear of the rows across the middle
+  }
+}
+
 TEST(SelectionGeometry, FirstButtonFollowsStartHandleUntilScreenEdge) {
   const Rect safe{12, 20, 456, 744};
   const Rect row = selectionGeometry::actions(safe, 200, 48, 10, 260, 92);
