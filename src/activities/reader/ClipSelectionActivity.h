@@ -23,6 +23,12 @@ class ClipSelectionActivity final : public Activity {
   void setPeekDictionary(Dictionary& dictionary) { peekSource = &dictionary; }
   // Meanings prepared for this book (see BookLexicon); the peek shows them before asking the dictionary.
   void setBookLexicon(std::string path) { bookLexiconPath = std::move(path); }
+  // Words the peek card rests on are recorded for this book (see VocabularyStore::appendCard).
+  void enableCardLog(std::string title, const uint16_t spine) {
+    cardLogTitle = std::move(title);
+    cardLogSpine = spine;
+    cardLogEnabled = true;
+  }
   enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup };
 
   struct Selection {
@@ -46,6 +52,7 @@ class ClipSelectionActivity final : public Activity {
   void setInitialSelection(const Selection& selection) { initialSelection = selection; }
 
   void onEnter() override;
+  void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
@@ -95,7 +102,7 @@ class ClipSelectionActivity final : public Activity {
   int textOffset() const;
   int textXOffset() const;
   void cancel();
-  void buildContext(int first, int last, std::string& out) const;
+  void buildContext(int first, int last, std::string& out, int extraSentences = 1, int maxWordsEachSide = 60) const;
   bool buildSelectedText(int first, int last, std::string& text) const;
   void drawSelection() const;
   bool renderIncremental();
@@ -105,6 +112,10 @@ class ClipSelectionActivity final : public Activity {
   // by itself shortly after the cursor stops; Confirm opens the full entry, Back returns to the page.
   static constexpr unsigned long PEEK_DELAY_MS = 250;
   static constexpr size_t MAX_PEEK_LINES = 4;
+  // The card also appears on words passed on the way to another one; only a stop this long is a lookup.
+  static constexpr unsigned long CARD_LOG_MIN_MS = 2000;
+  static constexpr int CARD_LOG_WORDS_EACH_SIDE = 12;
+  void logCard();
   bool peekActive() const { return peekEnabled; }
   void schedulePeek();
   void runPeek();
@@ -159,6 +170,14 @@ class ClipSelectionActivity final : public Activity {
   unsigned long peekDueAt = 0;
   int peekWord = -1;
   bool peekFound = false;
+  bool peekPrepared = false;
+  std::string peekMeaning;  // plain text of the main meaning, kept for the card log
+  unsigned long peekShownAt = 0;
+  bool cardLogEnabled = false;
+  bool cardMoved = false;        // the cursor left the word it was placed on
+  bool cardEntryOpened = false;  // Confirm opened the full entry
+  std::string cardLogTitle;
+  uint16_t cardLogSpine = 0;
   // The card's parts: headword, the boxed root (or a label such as عامية), the main meaning, then the other lines.
   std::string peekHead;
   int peekNextPrep = 0;  // preposition class of the word after the cursor (see prepositionClass), 0 = none

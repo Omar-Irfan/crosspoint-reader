@@ -115,6 +115,10 @@ Wi-Fi stays on while the definition is open, so further questions are quick. Whe
 - **AI key rejected**: the API refused the key (HTTP 401/403, or Gemini's invalid-key error). **AI declined**: the model refused to answer. **No AI key**: the config file is missing or has no key. **Not Enough Memory**: too little free memory for the secure connection. **AI request failed**: Wi-Fi was cancelled or could not connect, or another network or response error.
 - After adding the file for the first time, restart the reader (or let it sleep and wake) so the **Look/AI** hint appears. Once enabled, the file is read again for each request.
 
+## Card Lookups
+
+With **Save Vocabulary Lookups** on, words whose card the cursor rests on for two seconds or more, or whose full entry is opened from the card, are appended to `/Lookups.txt` at the root of the SD card. The file never leaves the reader by itself. It is UTF-8 JSON Lines, one record per stop: `timestamp`, `word`, `headword`, `meaning` (the main meaning shown), `sentence` (up to 12 words each side), `title`, `spine`, `start_offset`, `seconds` (time on the word), `found`, `prepared` (the meaning came from the book), `opened_entry`, and `start_word` (the cursor was placed there when the card opened, so the stop may not be a lookup).
+
 ## Vocabulary History
 
 Successful lookups started from a book page are appended to `/Vocabulary.txt` at the root of the SD card. This is separate from `My Clippings.txt`; looking up a word does not create a highlight. Failed lookups are not recorded, and an SD-card write failure does not interrupt the dictionary.

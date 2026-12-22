@@ -28,6 +28,7 @@
 #include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
 #include "util/WordSelectionInput.h"
+#include "vocabulary/VocabularyStore.h"
 
 using Input = WordSelectionInput;
 
@@ -137,6 +138,11 @@ void ClipSelectionActivity::onEnter() {
     runPeek();
   }
   requestUpdate();
+}
+
+void ClipSelectionActivity::onExit() {
+  logCard();
+  Activity::onExit();
 }
 
 bool ClipSelectionActivity::extractWords() {
@@ -361,10 +367,39 @@ void ClipSelectionActivity::moveVertical(const int direction) {
 
 void ClipSelectionActivity::selectIndex(const int index) {
   if (index < 0 || index >= static_cast<int>(wordCount) || index == selected) return;
+  logCard();
+  cardMoved = true;
   selected = index;
   currentPageOffset = words[selected].pageOffset;
   schedulePeek();
   requestUpdate();
+}
+
+// Records the word the cursor is leaving, if the reader stopped on it or opened its full entry.
+void ClipSelectionActivity::logCard() {
+  if (!cardLogEnabled || !peekEnabled || selected < 0 || selected >= static_cast<int>(wordCount)) return;
+  const bool shown = peekWord == selected && peekDueAt == 0;
+  const unsigned long stayed = shown ? millis() - peekShownAt : 0;
+  if (!cardEntryOpened && stayed < CARD_LOG_MIN_MS) return;
+  const auto heap = HalMemory::getDefaultHeap();
+  if (heap.freeBytes < 16 * 1024 || heap.largestBlockBytes < 8 * 1024) return;  // never risk the reader for a record
+  CardLookup lookup;
+  if (!buildSelectedText(selected, selected, lookup.word)) return;
+  if (shown && peekFound) {
+    lookup.headword = peekHead;
+    lookup.meaning = peekMeaning;
+    lookup.prepared = peekPrepared;
+    lookup.found = true;
+  }
+  buildContext(selected, selected, lookup.sentence, 0, CARD_LOG_WORDS_EACH_SIDE);
+  lookup.title = cardLogTitle;
+  lookup.spine = cardLogSpine;
+  lookup.startOffset = words[selected].startOffset;
+  lookup.seconds = stayed / 1000;
+  lookup.openedEntry = cardEntryOpened;
+  lookup.startWord = !cardMoved;
+  cardEntryOpened = false;
+  if (VocabularyStore::appendCard(lookup)) LOG_DBG("CLIP", "Card lookup recorded (%lu ms)", stayed);
 }
 
 void ClipSelectionActivity::schedulePeek() {
@@ -602,7 +637,10 @@ void ClipSelectionActivity::runPeek() {
   peekDueAt = 0;
   peekWord = selected;
   const unsigned long started = millis();
+  peekShownAt = started;
   peekFound = false;
+  peekPrepared = false;
+  peekMeaning.clear();
   peekPages.clear();
   peekMain.clear();
   peekHead.clear();
@@ -656,6 +694,8 @@ void ClipSelectionActivity::runPeek() {
   std::string rest;
   if (!splitPeek(definition, main, rest)) return;
   if (peekHead.empty()) peekHead = headword;
+  if (cardLogEnabled) peekMeaning = peekPlain(main);
+  peekPrepared = prepared;
 
   // Sizes follow the mockup: headword about 1.7x the reading size, main meaning 1.3x, other lines at the
   // dictionary size. A size the family lacks falls back to the next one down, or the reading font.
@@ -905,19 +945,16 @@ bool endsSentence(const char* word) {
   }
 }
 
-// Ask AI background: the selection's sentence plus one sentence each side,
-// at most CONTEXT_MAX_WORDS_EACH_SIDE words each way.
-constexpr int CONTEXT_EXTRA_SENTENCES = 1;
-constexpr int CONTEXT_MAX_WORDS_EACH_SIDE = 60;
 
 }  // namespace
 
-// Background text around [first, last] on the loaded pages for Ask AI: the
-// selection's sentence and CONTEXT_EXTRA_SENTENCES more each way. A paragraph
+// Background text around [first, last] on the loaded pages, for Ask AI and the card log: the
+// selection's sentence and extraSentences more each way, at most maxWordsEachSide words. A paragraph
 // start also counts as a sentence start, so a heading or the end of the
 // previous paragraph can be included. Text before the current page is not
 // loaded, so the context never reaches back past it.
-void ClipSelectionActivity::buildContext(const int first, const int last, std::string& out) const {
+void ClipSelectionActivity::buildContext(const int first, const int last, std::string& out, const int extraSentences,
+                                         const int maxWordsEachSide) const {
   // The context is optional: skip it rather than fail the lookup when the
   // heap cannot hold a second selection-sized buffer.
   const auto heap = HalMemory::getDefaultHeap();
@@ -930,14 +967,14 @@ void ClipSelectionActivity::buildContext(const int first, const int last, std::s
   };
   int begin = first;
   int starts = 0;
-  while (begin > 0 && first - begin < CONTEXT_MAX_WORDS_EACH_SIDE) {
-    if (startsSentence(begin) && ++starts > CONTEXT_EXTRA_SENTENCES) break;
+  while (begin > 0 && first - begin < maxWordsEachSide) {
+    if (startsSentence(begin) && ++starts > extraSentences) break;
     --begin;
   }
   int end = last;
   int ends = 0;
-  while (end + 1 < static_cast<int>(wordCount) && end - last < CONTEXT_MAX_WORDS_EACH_SIDE) {
-    if ((endsSentence(words[end].text) || words[end + 1].paragraphStart) && ++ends > CONTEXT_EXTRA_SENTENCES) break;
+  while (end + 1 < static_cast<int>(wordCount) && end - last < maxWordsEachSide) {
+    if ((endsSentence(words[end].text) || words[end + 1].paragraphStart) && ++ends > extraSentences) break;
     ++end;
   }
   if (!buildSelectedText(begin, end, out)) out.clear();
@@ -1135,6 +1172,7 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
   }
 
   if (buttons & Input::INPUT_CONFIRM) {
+    if (peekEnabled) cardEntryOpened = true;
     if (peekEnabled) rangeStart = selected;  // the peek has no separate Select step: Confirm opens the full entry
     confirmSelection(isLookup() ? ClippingResult::Action::Lookup : ClippingResult::Action::Clip);
     return true;
