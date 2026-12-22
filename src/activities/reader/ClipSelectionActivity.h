@@ -13,10 +13,16 @@
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
 #include "components/themes/BaseTheme.h"
+#include "util/BookLexicon.h"
+#include "util/Dictionary.h"
 #include "util/WordSelectionInput.h"
 
 class ClipSelectionActivity final : public Activity {
  public:
+  // Words picked inside a dictionary entry peek with the entry's own, already open, dictionary.
+  void setPeekDictionary(Dictionary& dictionary) { peekSource = &dictionary; }
+  // Meanings prepared for this book (see BookLexicon); the peek shows them before asking the dictionary.
+  void setBookLexicon(std::string path) { bookLexiconPath = std::move(path); }
   enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup };
 
   struct Selection {
@@ -95,6 +101,19 @@ class ClipSelectionActivity final : public Activity {
   bool renderIncremental();
   void ditherGapBetween(const WordBox& a, const WordBox& b, int offsetX, int offset) const;
 
+  // Peek card (Lookup mode, button boards): the meaning of the word under the cursor fills a half-page card
+  // by itself shortly after the cursor stops; Confirm opens the full entry, Back returns to the page.
+  static constexpr unsigned long PEEK_DELAY_MS = 250;
+  static constexpr size_t MAX_PEEK_LINES = 4;
+  bool peekActive() const { return peekEnabled; }
+  void schedulePeek();
+  void runPeek();
+  bool peekOnTop() const;
+  Rect peekRect(bool top) const;
+  void drawPeek() const;
+  int neighbourInText(int index, int direction) const;
+  bool splitPeek(const std::string& definition, std::string& main, std::string& rest);
+
   std::vector<std::unique_ptr<Page>> pages;
   std::span<const std::unique_ptr<Page>> borrowedPages;
   Selection initialSelection;
@@ -131,4 +150,25 @@ class ClipSelectionActivity final : public Activity {
   int lastRenderedPageOffset = -1;
   int lastRenderedTextOffset = 0;
   int lastRenderedTextXOffset = 0;
+  bool peekEnabled = false;
+  bool peekDictReady = false;
+  std::string bookLexiconPath;
+  BookLexicon peekLexicon;
+  Dictionary peekDict;
+  Dictionary* peekSource = nullptr;  // an already-open dictionary to use instead of peekDict
+  unsigned long peekDueAt = 0;
+  int peekWord = -1;
+  bool peekFound = false;
+  // The card's parts: headword, the boxed root (or a label such as عامية), the main meaning, then the other lines.
+  std::string peekHead;
+  int peekNextPrep = 0;  // preposition class of the word after the cursor (see prepositionClass), 0 = none
+  std::string peekBox;
+  std::vector<std::unique_ptr<Page>> peekMain;
+  int peekHeadFont = 0;
+  int peekMainFont = 0;
+  int peekRestFont = 0;
+  bool peekRenderedTop = false;
+  int peekRenderedWord = -2;
+  int peekUntilFullRefresh = 0;  // card changes left before a ghost-clearing refresh (the reader's refresh setting)
+  std::vector<std::unique_ptr<Page>> peekPages;
 };

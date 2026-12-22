@@ -890,6 +890,7 @@ void DictionaryDefinitionActivity::startSelection(const int x, const int y) {
   const auto body = bodyArea();
   auto selection =
       makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, pages, body.x, body.y, content.selection, x, y);
+  if (selection) selection->setPeekDictionary(lookup->dictionary);
   if (!selection) {
     LOG_ERR("DICT", "OOM: definition selection (%u bytes)", static_cast<unsigned>(sizeof(ClipSelectionActivity)));
     lookup->selectionPages.clear();

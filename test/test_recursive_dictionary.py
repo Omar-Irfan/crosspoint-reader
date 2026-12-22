@@ -207,6 +207,7 @@ struct Dictionary {
 struct ClipSelectionActivity {
 ''' + selection + r'''
   template<typename... Args> explicit ClipSelectionActivity(Args&&...) {}
+  template<typename D> void setPeekDictionary(D&) {}  // peek card: not exercised here
 };
 ''' + return_selection_for + r'''
 bool styledAvailable = false;
