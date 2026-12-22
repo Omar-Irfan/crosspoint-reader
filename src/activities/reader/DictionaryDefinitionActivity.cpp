@@ -454,7 +454,8 @@ bool DictionaryDefinitionActivity::lookupOrGloss(Dictionary& dictionary, const c
                                                  Dictionary::LookupResult& result, bool* glossed) {
   if (glossed) *glossed = false;
   if (dictionary.lookup(word, text, headword, &result)) {
-    prependLookupHeader(word, headword, html, text);
+    // A lexicon entry names its own headword and root, and has its own layout.
+    if (!html || !entryLayout::matches(text)) prependLookupHeader(word, headword, html, text);
     return true;
   }
   if (result != Dictionary::LookupResult::NotFound || !buildGloss(dictionary, word, html, text, result)) return false;

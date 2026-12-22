@@ -35,7 +35,6 @@ void DictionaryWordSelectActivity::performLookup() {
       page.reset();
     }
     std::string headword = Dictionary::cleanWord(lookupText.c_str());
-    DictionaryDefinitionActivity::prependLookupHeader(lookupText.c_str(), headword, true, entry);
     openDefinition(std::move(headword), std::move(entry), true, true);
     return;
   }
