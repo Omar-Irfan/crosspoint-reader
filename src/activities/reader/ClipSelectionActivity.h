@@ -114,9 +114,8 @@ class ClipSelectionActivity final : public Activity {
   // by itself shortly after the cursor stops; Confirm opens the full entry, Back returns to the page.
   static constexpr unsigned long PEEK_DELAY_MS = 250;
   static constexpr size_t MAX_PEEK_LINES = 8;
-  static constexpr float PEEK_MAX_POINT_SIZE = 16.0f;
-  static constexpr int MAX_PEEK_MAIN_ROWS = 4;
-  static constexpr int MAX_PEEK_ROWS = 3;
+  static constexpr int PEEK_RULE = 3;
+  static constexpr int PEEK_TOP_GAP = 8;
   // The card also appears on words passed on the way to another one; only a stop this long is a lookup.
   static constexpr unsigned long CARD_LOG_MIN_MS = 2000;
   static constexpr int CARD_LOG_WORDS_EACH_SIDE = 12;
@@ -187,12 +186,11 @@ class ClipSelectionActivity final : public Activity {
   std::string peekHead;
   int peekNextPrep = 0;  // preposition class of the word after the cursor (see prepositionClass), 0 = none
   std::string peekBox;
-  std::vector<std::string> peekMain;  // the main meaning, wrapped
+  std::vector<std::unique_ptr<Page>> peekPages;  // meanings laid out below the headword; at most one page
   int peekHeadFont = 0;
   int peekMainFont = 0;
   int peekRestFont = 0;
   bool peekRenderedTop = false;
   int peekRenderedWord = -2;
   int peekUntilFullRefresh = 0;  // card changes left before a ghost-clearing refresh (the reader's refresh setting)
-  std::vector<std::vector<std::string>> peekRest;  // the other lines, each wrapped
 };

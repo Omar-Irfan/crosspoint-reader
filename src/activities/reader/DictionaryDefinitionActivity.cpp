@@ -31,6 +31,7 @@
 #include "util/DictHtmlPages.h"
 #include "util/DictionaryFont.h"
 #include "util/DictionaryGloss.h"
+#include "util/EntryLayout.h"
 #include "util/HtmlToPlainText.h"
 #include "util/StringUtils.h"
 
@@ -248,6 +249,7 @@ void DictionaryDefinitionActivity::onEnter() {
 
 bool DictionaryDefinitionActivity::prepareDefinition(Definition& next, const bool forcePlain) {
   std::replace(next.text.begin(), next.text.end(), '\0', '\n');
+  if (htmlDefinition && !forcePlain && aiMode != AiMode::Answer && layoutEntryPages(next)) return true;
   if (htmlDefinition && !forcePlain && next.text.size() <= MAX_STYLED_HTML_BYTES && layoutHtmlPages(next)) return true;
   if (htmlDefinition) {
     if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
@@ -290,6 +292,20 @@ DictionaryDefinitionActivity::BodyArea DictionaryDefinitionActivity::bodyArea() 
   const int bottomArea = std::max(bottom, metrics.buttonHintsHeight) + metrics.verticalSpacing;
   return {x, y, renderer.getScreenWidth() - contentLeft - contentRight - 2 * metrics.contentSidePadding,
           renderer.getScreenHeight() - y - bottomArea};
+}
+
+// Entries of the Arabic lexicon have a fixed shape, so they get their own compact layout.
+bool DictionaryDefinitionActivity::layoutEntryPages(Definition& next) {
+  if (!entryLayout::matches(next.text)) return false;
+  const BodyArea body = bodyArea();
+  if (!entryLayout::build(renderer, next.text, entryLayout::fonts(renderer), {body.width, body.height, false},
+                          next.pages)) {
+    return false;
+  }
+  std::string{}.swap(next.text);
+  next.totalPages = static_cast<int>(next.pages.size());
+  next.currentPage = 0;
+  return true;
 }
 
 // Styled path: lay the HTML definition out through the EPUB chapter parser
