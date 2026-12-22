@@ -34,15 +34,15 @@ class DictionaryDefinitionActivity final : public Activity {
   static bool lookupOrGloss(Dictionary& dictionary, const char* word, bool html, std::string& text,
                             std::string& headword, Dictionary::LookupResult& result, bool* glossed = nullptr);
 
-  // Puts what was selected, when the entry shown is another form of it, and the word's breakdown above the entry.
-  static void prependLookupHeader(const char* query, const std::string& headword, bool html, std::string& text);
-
   void onEnter() override;
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
 
  private:
+  // Puts what was selected, when the entry shown is another form of it, and the word's breakdown above the entry.
+  static void prependLookupHeader(const char* query, const std::string& headword, bool html, std::string& text);
+
   // One wrapped display line: a byte span of `definition`. Wrapping keeps
   // lines under the screen width, so uint16_t length is ample.
   struct Line {

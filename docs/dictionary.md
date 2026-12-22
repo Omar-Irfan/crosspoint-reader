@@ -82,7 +82,8 @@ The generated table is derived from that data and stays under GPL v2; it is not
 part of the firmware. From the first Arabic lookup after starting, its tables use
 about 210 KB of PSRAM for the session. Without the file, lookups work as before.
 Roots that the data files list under the wrong heading are left out rather than
-shown wrong.
+shown wrong. Entries in the Arabic lexicon's shape do not get this line: they
+name their own headword and root.
 
 ## Phrase Gloss
 
