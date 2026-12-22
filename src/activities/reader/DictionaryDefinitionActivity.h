@@ -117,6 +117,7 @@ class DictionaryDefinitionActivity final : public Activity {
 
   bool prepareDefinition(Definition& next, bool forcePlain = false);
   bool layoutHtmlPages(Definition& next);
+  bool layoutEntryPages(Definition& next);
   bool wrapText(Definition& next);
   bool prepareFont(std::string& definition, int fontId);
   bool reserveLines(Definition& next, size_t count);

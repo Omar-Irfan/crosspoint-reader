@@ -26,6 +26,7 @@
 #include "util/BookLexiconFormat.h"
 #include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
+#include "util/EntryLayout.h"
 #include "util/WordSelectionInput.h"
 #include "vocabulary/VocabularyStore.h"
 
@@ -608,9 +609,7 @@ bool ClipSelectionActivity::splitPeek(const std::string& definition, std::string
     peekHead = peekPlain(header);
   }
   if (paragraphs.size() > 1) main = "<p>" + paragraphs[1] + "</p>";
-  // The other lines, one per entry, separated by '\n' (laid out one by one so each gets a full-width rule).
   for (size_t i = 2; i < paragraphs.size() && i < 2 + MAX_PEEK_LINES; ++i) {
-    if (i > 2) rest += '\n';
     rest += "<p>" + paragraphs[i] + "</p>";
   }
   return true;
@@ -642,8 +641,7 @@ void ClipSelectionActivity::runPeek() {
   peekFound = false;
   peekPrepared = false;
   peekMeaning.clear();
-  peekRest.clear();
-  peekMain.clear();
+  peekPages.clear();
   peekHead.clear();
   peekBox.clear();
   if ((!peekDictReady && !peekLexicon.isOpen()) || selected < 0 || selected >= static_cast<int>(wordCount)) return;
@@ -699,28 +697,14 @@ void ClipSelectionActivity::runPeek() {
   peekPrepared = prepared;
 
   // The card has its own text sizes: following a large book size would leave room for the headword and little else.
-  // A size the family lacks falls back to the reading font.
-  const int readerFont = SETTINGS.getReaderFontId();
-  const float point = SETTINGS.fontPointSize;
-  auto sized = [&](const float target) {
-    const int font = renderer.resolveFontVariant(readerFont, (target + 0.01f) / point);
-    return font != 0 ? font : readerFont;
-  };
-  const float base = std::min(PEEK_MAX_POINT_SIZE, point);
-  peekHeadFont = sized(base * 1.4f);
-  peekMainFont = sized(base * 1.15f);
-  peekRestFont = sized(base);
-
-  // Wrapped here and drawn as plain text: the chapter layout engine needs tens of KB of free heap and a file per line.
-  const int width = peekRect(false).width - 2 * UITheme::getInstance().getMetrics().contentSidePadding;
-  peekMain = renderer.wrappedText(peekMainFont, peekPlain(main).c_str(), width, MAX_PEEK_MAIN_ROWS);
-  for (size_t at = 0; at < rest.size();) {
-    size_t end = rest.find('\n', at);
-    if (end == std::string::npos) end = rest.size();
-    auto lines = renderer.wrappedText(peekRestFont, peekPlain(rest.substr(at, end - at)).c_str(), width, MAX_PEEK_ROWS);
-    if (!lines.empty()) peekRest.push_back(std::move(lines));
-    at = end + 1;
-  }
+  const auto fonts = entryLayout::fonts(renderer);
+  peekHeadFont = fonts.head;
+  peekMainFont = fonts.body;
+  peekRestFont = fonts.small;
+  const Rect card = peekRect(peekOnTop());
+  const int width = card.width - 2 * UITheme::getInstance().getMetrics().contentSidePadding;
+  const int height = card.height - PEEK_RULE - PEEK_TOP_GAP - renderer.getLineHeight(peekHeadFont) - 2;
+  if (!main.empty()) entryLayout::build(renderer, main + rest, fonts, {width, height, true}, peekPages);
   peekFound = true;
   LOG_INF("CLIP", "Peek card laid out in %lu ms%s", millis() - started, prepared ? " (prepared)" : "");
 }
@@ -751,7 +735,7 @@ void ClipSelectionActivity::drawPeek() const {
   const bool top = peekOnTop();
   const Rect card = peekRect(top);
   const int pad = UITheme::getInstance().getMetrics().contentSidePadding;
-  constexpr int RULE = 3;
+  constexpr int RULE = PEEK_RULE;
   renderer.fillRect(card.x, card.y, card.width, card.height, false);
   renderer.fillRect(card.x, top ? card.y + card.height - RULE : card.y, card.width, RULE, true);
   const auto clip = renderer.getClipRect();
@@ -771,7 +755,7 @@ void ClipSelectionActivity::drawPeek() const {
   }
 
   // Header row: headword on the right (the text runs right to left), root in a rounded box on the left.
-  int y = innerTop + 8;
+  int y = innerTop + PEEK_TOP_GAP;
   const int headHeight = renderer.getLineHeight(peekHeadFont);
   const int headWidth = renderer.getTextWidth(peekHeadFont, peekHead.c_str(), EpdFontFamily::BOLD);
   // By advance, not by ink: a mark reaching past its letter would push the line in from the edge.
@@ -805,28 +789,7 @@ void ClipSelectionActivity::drawPeek() const {
   }
   y += headHeight + 2;
 
-  const auto drawLines = [&](const std::vector<std::string>& lines, const int font) {
-    for (const auto& line : lines) {
-      renderer.drawText(font, rightAligned(font, line, EpdFontFamily::REGULAR), y, line.c_str(), true);
-      y += renderer.getLineHeight(font);
-    }
-  };
-  drawLines(peekMain, peekMainFont);
-  bool firstLine = true;
-  for (const auto& lines : peekRest) {
-    // Only whole entries: one that would run under the card's edge is left to the full entry (More).
-    const int needed = static_cast<int>(lines.size()) * renderer.getLineHeight(peekRestFont);
-    if (y + (firstLine ? 7 : 1) + needed > innerBottom) break;
-    if (firstLine) {
-      y += 3;
-      renderer.drawLine(left, y, right, y, true);
-      y += 4;
-    } else {
-      y += 1;
-    }
-    firstLine = false;
-    drawLines(lines, peekRestFont);
-  }
+  if (!peekPages.empty()) peekPages.front()->render(renderer, peekMainFont, left, y);
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
 }
 

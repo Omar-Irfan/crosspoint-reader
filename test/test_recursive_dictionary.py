@@ -225,6 +225,8 @@ struct DictionaryDefinitionActivity {
 ''' + structs + r'''
   Renderer renderer;
   MappedInputManager mappedInput;
+  enum class AiMode : uint8_t { None, Ask, Answer };
+  AiMode aiMode = AiMode::None;
   bool htmlDefinition = false;
   Definition content;
   std::unique_ptr<LookupState> lookup;
@@ -253,6 +255,7 @@ struct DictionaryDefinitionActivity {
   }
   bool prepareDefinition(Definition&, bool forcePlain = false);
   bool layoutHtmlPages(Definition&);
+  bool layoutEntryPages(Definition&) { return false; }  // lexicon entries: not exercised here
   bool reserveLines(Definition&, size_t);
   bool wrapText(Definition&);
   bool prepareFont(std::string&, int);
