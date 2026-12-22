@@ -606,7 +606,10 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     requestUpdate();
     return;
   }
-  if (mode == ClipSelectionActivity::Mode::Lookup) activity->setBookLexicon(BookLexicon::prepare(*epub));
+  if (mode == ClipSelectionActivity::Mode::Lookup) {
+    activity->setBookLexicon(BookLexicon::prepare(*epub));
+    if (SETTINGS.vocabularyHistoryEnabled) activity->enableCardLog(bookTitle, spineIndex);
+  }
   startActivityForResult(std::move(activity), [this, spineIndex, pageNumber, pageCount, layoutSignature,
                                                bookTitle = std::move(bookTitle), author = std::move(author),
                                                chapterTitle = std::move(chapterTitle)](const ActivityResult& result) {

@@ -22,7 +22,7 @@ memory_guard = "  const auto heap = HalMemory::getDefaultHeap();" + confirm_sour
     "  const auto heap = HalMemory::getDefaultHeap();", 1
 )[1].split("  if (lowMemory ||", 1)[0]
 
-# endsSentence, the context limits and buildContext (Ask AI background text).
+# endsSentence and buildContext (Ask AI background text, card log sentence).
 context_source = "namespace {\n\n// True when a word ends a sentence" + source.split(
     "namespace {\n\n// True when a word ends a sentence", 1
 )[1].split("void ClipSelectionActivity::cancel()", 1)[0]
@@ -324,7 +324,7 @@ struct ClipSelectionActivity {
   bool peekOnTop() const { return false; }
   Rect peekRect(bool) const { return {}; }
   bool buildSelectedText(int first, int last, std::string& text) const;
-  void buildContext(int first, int last, std::string& out) const;
+  void buildContext(int first, int last, std::string& out, int extraSentences = 1, int maxWordsEachSide = 60) const;
   bool extractWords();
   void drawSelection() const;
   bool renderIncremental();
@@ -687,7 +687,9 @@ int main() {
   }
   std::string out;
   activity.buildContext(120, 120, out);
-  assert(out.size() == (2 * CONTEXT_MAX_WORDS_EACH_SIDE + 1) * 2 - 1);
+  assert(out.size() == (2 * 60 + 1) * 2 - 1);
+  activity.buildContext(120, 120, out, 0, 12);  // the card log's shorter window
+  assert(out.size() == (2 * 12 + 1) * 2 - 1);
   // Too little heap skips the optional context.
   HalMemory::stats = {8192, 4096};
   activity.buildContext(120, 120, out);

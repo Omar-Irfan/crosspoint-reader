@@ -24,6 +24,7 @@ constexpr size_t MAX_HTML_INPUT_BYTES = 4096;
 constexpr size_t MAX_HTML_SCAN_BYTES = 16 * 1024;
 constexpr size_t MAX_TITLE_BYTES = 256;
 constexpr size_t MAX_METADATA_BYTES = 160;
+constexpr size_t MAX_CARD_TEXT_BYTES = 600;
 
 // Buffered output avoids allocating a full JSON record on the X3.
 class RecordWriter {
@@ -336,5 +337,63 @@ bool VocabularyStore::append(const VocabularyContext& context, const std::string
   const bool closed = file.close();
   if (!closed) LOG_ERR("VOCAB", "Failed to flush vocabulary record");
   if (!written) LOG_ERR("VOCAB", "Could not append vocabulary record");
+  return written && closed;
+}
+
+bool VocabularyStore::appendCard(const CardLookup& lookup) {
+  if (lookup.word.empty()) return false;
+  HalFile file = Storage.open(CARD_FILE_PATH, O_RDWR | O_CREAT | O_AT_END);
+  if (!file) {
+    LOG_ERR("VOCAB", "Cannot open card lookups");
+    return false;
+  }
+  if (!recoverIncompleteRecord(file)) {
+    LOG_ERR("VOCAB", "Failed to recover card lookups tail");
+    return false;
+  }
+  const size_t originalSize = file.fileSize();
+
+  RecordWriter record(file);
+  const auto flag = [&record](const char* name, const bool value) {
+    record.raw(name);
+    record.raw(value ? "true" : "false");
+  };
+  record.raw("{\"v\":1,\"timestamp\":");
+  const time_t timestamp = validLookupTime();
+  if (timestamp > 0) {
+    record.number(static_cast<uint32_t>(timestamp));
+  } else {
+    record.raw("null");
+  }
+  record.raw(",\"word\":");
+  record.quoted(lookup.word, MAX_WORD_BYTES);
+  record.raw(",\"headword\":");
+  record.quoted(lookup.headword, MAX_WORD_BYTES);
+  record.raw(",\"meaning\":");
+  record.quoted(lookup.meaning, MAX_CARD_TEXT_BYTES);
+  record.raw(",\"sentence\":");
+  record.quoted(lookup.sentence, MAX_CARD_TEXT_BYTES);
+  record.raw(",\"title\":");
+  record.quoted(lookup.title, MAX_TITLE_BYTES);
+  record.raw(",\"spine\":");
+  record.number(lookup.spine);
+  record.raw(",\"start_offset\":");
+  if (lookup.startOffset == UINT32_MAX) {
+    record.raw("null");
+  } else {
+    record.number(lookup.startOffset);
+  }
+  record.raw(",\"seconds\":");
+  record.number(lookup.seconds);
+  flag(",\"found\":", lookup.found);
+  flag(",\"prepared\":", lookup.prepared);
+  flag(",\"opened_entry\":", lookup.openedEntry);
+  flag(",\"start_word\":", lookup.startWord);
+  record.raw("}\n");
+
+  const bool written = record.finish();
+  if (!written && !file.truncate(originalSize)) LOG_ERR("VOCAB", "Failed to restore partial card lookup");
+  const bool closed = file.close();
+  if (!written || !closed) LOG_ERR("VOCAB", "Could not append card lookup");
   return written && closed;
 }
