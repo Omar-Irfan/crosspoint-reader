@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -19,10 +18,6 @@
 
 class ClipSelectionActivity final : public Activity {
  public:
-  // Words picked inside a dictionary entry peek with the entry's own, already open, dictionary.
-  // The font the borrowed pages were laid out with, when it is not the reading font.
-  void setFont(const int id) { fontId = id; }
-  void setPeekDictionary(Dictionary& dictionary) { peekSource = &dictionary; }
   // Meanings prepared for this book (see BookLexicon); the peek shows them before asking the dictionary.
   void setBookLexicon(std::string path) { bookLexiconPath = std::move(path); }
   // Words the peek card rests on are recorded for this book (see VocabularyStore::appendCard).
@@ -31,7 +26,7 @@ class ClipSelectionActivity final : public Activity {
     cardLogSpine = spine;
     cardLogEnabled = true;
   }
-  enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup };
+  enum class Mode : uint8_t { Clip, Lookup };
 
   struct Selection {
     uint16_t firstPage = 0;
@@ -44,11 +39,6 @@ class ClipSelectionActivity final : public Activity {
   ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                         std::vector<std::unique_ptr<Page>> pages, int marginLeft, int marginTop, int initialX = -1,
                         int initialY = -1, Mode mode = Mode::Clip);
-
-  // The definition viewer retains these pages until this child exits.
-  ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                        std::span<const std::unique_ptr<Page>> borrowedPages, int marginLeft, int marginTop,
-                        Selection selection, int initialX = -1, int initialY = -1);
 
   // Restore a previous selection (page offsets relative to the first page) on enter.
   void setInitialSelection(const Selection& selection) { initialSelection = selection; }
@@ -80,11 +70,11 @@ class ClipSelectionActivity final : public Activity {
   static constexpr size_t MAX_SELECTABLE_WORDS = 240;
 
   bool extractWords();
-  size_t pageCount() const { return borrowedPages.empty() ? pages.size() : borrowedPages.size(); }
-  const Page& pageAt(size_t index) const { return *(borrowedPages.empty() ? pages[index] : borrowedPages[index]); }
+  size_t pageCount() const { return pages.size(); }
+  const Page& pageAt(size_t index) const { return *pages[index]; }
   bool isLookup() const { return mode != Mode::Clip; }
   int firstAction() const { return lookupAvailable ? 0 : 1; }
-  int actionCount() const { return mode == Mode::DefinitionLookup ? 1 : 3 - firstAction(); }
+  int actionCount() const { return 3 - firstAction(); }
   int actionAt(int x, int y) const;
   int closestInRow(uint16_t row, int centerX) const;
   int wordAt(int x, int y) const;
@@ -130,7 +120,6 @@ class ClipSelectionActivity final : public Activity {
   bool splitPeek(const std::string& definition, std::string& main, std::string& rest);
 
   std::vector<std::unique_ptr<Page>> pages;
-  std::span<const std::unique_ptr<Page>> borrowedPages;
   Selection initialSelection;
   const int marginLeft;
   const int marginTop;
@@ -170,11 +159,11 @@ class ClipSelectionActivity final : public Activity {
   std::string bookLexiconPath;
   BookLexicon peekLexicon;
   Dictionary peekDict;
-  Dictionary* peekSource = nullptr;  // an already-open dictionary to use instead of peekDict
   unsigned long peekDueAt = 0;
   int peekWord = -1;
   bool peekFound = false;
   bool peekPrepared = false;
+  std::string peekEntry;    // the whole entry of the card's word, when it is in the lexicon's shape
   std::string peekMeaning;  // plain text of the main meaning, kept for the card log
   unsigned long peekShownAt = 0;
   bool cardLogEnabled = false;

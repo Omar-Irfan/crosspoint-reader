@@ -18,6 +18,7 @@ constexpr float HEAD_POINTS = 22.0f;
 constexpr float MAIN_POINTS = 18.0f;
 constexpr float BODY_POINTS = 16.0f;
 constexpr float SMALL_POINTS = 14.0f;
+constexpr float ENGLISH_POINTS = 12.0f;
 constexpr size_t MIN_FREE_BLOCK = 6 * 1024;
 constexpr size_t MAX_LABEL_WORDS = 3;
 constexpr int BULLET = 6;
@@ -26,9 +27,10 @@ constexpr int INDENT = 20;
 constexpr std::string_view DOT = " · ";
 constexpr std::string_view OTHER_MEANINGS = "ومن معانيه: ";
 constexpr std::string_view OR = "أو ";
+constexpr std::string_view EXAMPLE = "مثال: ";
 
 // The part a word plays, which decides its size.
-enum Slot : uint8_t { Body = 0, Head = 1, Main = 2, Small = 3 };
+enum Slot : uint8_t { Body = 0, Head = 1, Main = 2, Small = 3, English = 4 };
 
 struct Word {
   std::string text;
@@ -90,7 +92,9 @@ void appendWords(Words& out, const std::string_view html, const uint32_t offset,
   size_t wordStart = 0;
   const auto flush = [&] {
     if (word.empty()) return;
-    const uint8_t slot = wordBold ? boldSlot : wordInParens ? static_cast<uint8_t>(Small) : plainSlot;
+    const uint8_t slot = wordBold                               ? boldSlot
+                         : wordInParens && plainSlot != English ? static_cast<uint8_t>(Small)
+                                                                : plainSlot;
     out.push_back({std::move(word), slot, wordBold, static_cast<uint32_t>(offset + wordStart)});
     word.clear();
   };
@@ -145,6 +149,32 @@ void boldLabel(Words& words, const size_t from) {
   }
 }
 
+struct Help {
+  std::string_view english;
+  std::string_view example;
+  std::string_view exampleEnglish;
+};
+
+// Cuts the English help off a meaning (its form is described at matches()).
+Help takeHelp(std::string_view& text) {
+  const size_t open = text.find("<i>");
+  if (open == std::string_view::npos) return {};
+  const size_t close = text.find("</i>", open);
+  auto help = text.substr(open + 3, close == std::string_view::npos ? close : close - open - 3);
+  text = text.substr(0, open);
+  const auto next = [&help] {
+    const size_t bar = help.find('|');
+    const auto part = help.substr(0, bar);
+    help.remove_prefix(bar == std::string_view::npos ? help.size() : bar + 1);
+    return part;
+  };
+  Help out;
+  out.english = next();
+  out.example = next();
+  out.exampleEnglish = next();
+  return out;
+}
+
 class Builder {
  public:
   Builder(const GfxRenderer& renderer, const Fonts& fonts, const Request& request,
@@ -152,14 +182,14 @@ class Builder {
       : renderer(renderer),
         request(request),
         pages(pages),
-        fontBySlot{fonts.body, fonts.head, fonts.main, fonts.small} {}
+        fontBySlot{fonts.body, fonts.head, fonts.main, fonts.small, fonts.english} {}
 
   int y = 0;
   bool ok = true;
   bool full = false;  // the card has no room left
 
   // `gap` is the space above, dropped at the top of a page.
-  void add(const Words& words, const int gap, const bool bullet, const bool mustFit) {
+  void add(const Words& words, const int gap, const bool bullet, const bool mustFit, const bool rtl = true) {
     if (!ok || full || words.empty()) return;
     const int indent = bullet ? INDENT : 0;
     const int width = request.width - indent;
@@ -207,12 +237,41 @@ class Builder {
         }
         newPage();
       }
-      if (!emit(words, widths, rows[r].first, rows[r].last, rows[r].height, width - rows[r].width, r == 0)) return;
+      if (!emit(words, widths, rows[r].first, rows[r].last, rows[r].height, rtl ? width - rows[r].width : 0, r == 0,
+                rtl))
+        return;
       if (bullet && r == 0) {
         const int middle = y - rows[r].height + rows[r].height * 11 / 20;
         addRule(request.width - BULLET - 2, middle - BULLET / 2, BULLET, BULLET);
       }
     }
+  }
+
+  // Starts a new page when the next `height` pixels would not fit on this one but would on a fresh one.
+  void keepTogether(const int height) {
+    if (ok && !request.card && y > 0 && y + height > request.height && height <= request.height) newPage();
+  }
+
+  int textHeight(const Words& words, const int width) const {
+    prepareFonts(words);
+    int total = 0;
+    int height = 0;
+    int used = 0;
+    for (const auto& word : words) {
+      const int font = fontBySlot[word.slot];
+      const int wordWidth = measure(word);
+      const int wordHeight = renderer.getLineHeight(font);
+      if (height == 0 || used + renderer.getSpaceWidth(font) + wordWidth > width) {
+        total += wordHeight;
+        height = wordHeight;
+        used = wordWidth;
+      } else {
+        used += renderer.getSpaceWidth(font) + wordWidth;
+        total += std::max(0, wordHeight - height);
+        height = std::max(height, wordHeight);
+      }
+    }
+    return total;
   }
 
   void rule(const int gap) {
@@ -226,7 +285,7 @@ class Builder {
   const GfxRenderer& renderer;
   const Request& request;
   std::vector<std::unique_ptr<Page>>& pages;
-  int fontBySlot[4];
+  int fontBySlot[5];
 
   static EpdFontFamily::Style style(const Word& word) {
     return word.bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
@@ -237,7 +296,7 @@ class Builder {
   }
 
   void prepareFonts(const Words& words) const {
-    for (uint8_t slot = 0; slot < 4; ++slot) {
+    for (uint8_t slot = 0; slot < 5; ++slot) {
       if (!renderer.isSdCardFont(fontBySlot[slot])) continue;
       std::string text;
       uint8_t styles = 0;
@@ -284,7 +343,7 @@ class Builder {
   }
 
   bool emit(const Words& words, const std::vector<int>& widths, const size_t first, const size_t last, const int height,
-            const int left, const bool startsParagraph) {
+            const int left, const bool startsParagraph, const bool rtl) {
     if (HalMemory::getDefaultHeap().largestBlockBytes < MIN_FREE_BLOCK) {
       fail("low heap");
       return false;
@@ -295,9 +354,11 @@ class Builder {
     logical.reserve(last - first);
     for (size_t i = first; i < last; ++i) logical.push_back(words[i].text);
     std::vector<uint16_t> order;
-    if (!BidiUtils::computeVisualWordOrder(logical, true, order) || order.size() != logical.size()) {
+    if (!BidiUtils::computeVisualWordOrder(logical, rtl, order) || order.size() != logical.size()) {
       order.clear();
-      for (size_t i = logical.size(); i > 0; --i) order.push_back(static_cast<uint16_t>(i - 1));
+      for (size_t i = 0; i < logical.size(); ++i) {
+        order.push_back(static_cast<uint16_t>(rtl ? logical.size() - 1 - i : i));
+      }
     }
     std::vector<std::string> texts;
     std::vector<int16_t> positions;
@@ -344,7 +405,7 @@ class Builder {
       slot = static_cast<uint8_t>(k + 1);
     }
     BlockStyle block;
-    block.isRtl = true;
+    block.isRtl = rtl;
     block.fontId = tallest;
     auto text = makeUniqueNoThrow<TextBlock>(texts, positions, styles, std::vector<uint8_t>{}, std::vector<uint16_t>{},
                                              block, std::vector<std::string>{}, std::vector<TextBlock::LinkSpan>{},
@@ -375,19 +436,23 @@ Fonts fonts(const GfxRenderer& renderer) {
     const int font = renderer.resolveFontVariant(reader, (target * scale + 0.01f) / point);
     return font != 0 ? font : reader;
   };
-  return {sized(HEAD_POINTS), sized(MAIN_POINTS), sized(BODY_POINTS), sized(SMALL_POINTS)};
+  return {sized(HEAD_POINTS), sized(MAIN_POINTS), sized(BODY_POINTS), sized(SMALL_POINTS), sized(ENGLISH_POINTS)};
 }
 
 bool matches(const std::string& html) {
   for (size_t at = 0; (at = html.find('<', at)) != std::string::npos; ++at) {
     const std::string_view tag = std::string_view(html).substr(at, 4);
-    if (!startsWith(tag, "<p>") && !startsWith(tag, "<b>") && tag != "</p>" && tag != "</b>") return false;
+    if (!startsWith(tag, "<p>") && !startsWith(tag, "<b>") && !startsWith(tag, "<i>") && tag != "</p>" &&
+        tag != "</b>" && tag != "</i>") {
+      return false;
+    }
   }
   const auto all = paragraphs(html);
   if (all.size() < 2 || !startsWith(all[0].html, "<b>")) return false;
   for (const auto& paragraph : all) {
-    if (paragraph.html.find("—") != std::string_view::npos) return false;  // a phrase looked up word by word
-    const std::string text(paragraph.html);
+    std::string text(paragraph.html);
+    text.resize(std::min(text.size(), text.find("<i>")));
+    if (text.find("—") != std::string::npos) return false;  // a phrase looked up word by word
     // Skip the tags: their Latin letters would decide the direction.
     std::string plain;
     bool tag = false;
@@ -401,6 +466,15 @@ bool matches(const std::string& html) {
   return true;
 }
 
+std::string withoutEnglish(std::string html) {
+  if (html.find("<i>") == std::string::npos || !matches(html)) return html;
+  for (size_t open = 0; (open = html.find("<i>", open)) != std::string::npos;) {
+    const size_t close = html.find("</i>", open);
+    html.erase(open, close == std::string::npos ? close : close + 4 - open);
+  }
+  return html;
+}
+
 bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fonts, const Request& request,
            std::vector<std::unique_ptr<Page>>& pages) {
   pages.clear();
@@ -408,6 +482,19 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
   if (all.empty() || request.width <= INDENT || request.height <= 0) return false;
   Builder out(renderer, fonts, request, pages);
   const int gap = std::max(2, renderer.getLineHeight(fonts.body) / (request.card ? 16 : 6));
+
+  // A meaning with its English below it, never split between pages.
+  const auto addMeaning = [&](const Words& words, const std::string_view english, const int above, const bool bullet,
+                              const bool mustFit) {
+    Words translation;
+    if (!request.card) appendWords(translation, english, 0, English, English);
+    if (!translation.empty()) {
+      out.keepTogether(above + out.textHeight(words, request.width - (bullet ? INDENT : 0)) +
+                       out.textHeight(translation, request.width));
+    }
+    out.add(words, above, bullet, mustFit);
+    out.add(translation, 0, false, false, false);
+  };
 
   size_t next = 0;
   if (!request.card) {
@@ -425,9 +512,18 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
 
   if (next < all.size()) {
     Words words;
-    appendWords(words, all[next].html, all[next].offset, Main, Main);
+    std::string_view text = all[next].html;
+    const auto help = takeHelp(text);
+    appendWords(words, text, all[next].offset, Main, Main);
     boldLabel(words, 0);
-    out.add(words, gap, false, false);
+    addMeaning(words, help.english, gap, false, false);
+    if (!request.card && !help.example.empty()) {
+      Words example;
+      appendWords(example, EXAMPLE, 0, Small, Small);
+      for (auto& word : example) word.bold = true;
+      appendWords(example, help.example, 0, Small, Small);
+      addMeaning(example, help.exampleEnglish, 2 * gap, false, false);
+    }
     ++next;
   }
 
@@ -454,12 +550,14 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
     // One bullet per meaning. A different word («أو …») starts at the margin, its further meanings below it.
     for (bool first = true; !text.empty(); first = false) {
       const size_t dot = text.find(DOT);
-      const auto item = text.substr(0, dot);
+      auto item = text.substr(0, dot);
+      const auto english = takeHelp(item).english;
       Words words;
       appendWords(words, item, offset, Body, otherWord ? Main : Body);
       if (first && otherWord && startsWith(item, OR) && !words.empty()) words[0].slot = Small;
       if (!(first && otherWord)) boldLabel(words, 0);
-      out.add(words, first && otherWord ? 2 * gap : gap, !(first && otherWord), true);
+      const int above = english.empty() || request.card ? gap : 2 * gap;
+      addMeaning(words, english, first && otherWord ? 2 * above : above, !(first && otherWord), true);
       if (dot == std::string_view::npos) break;
       text.remove_prefix(dot + DOT.size());
       offset += static_cast<uint32_t>(dot + DOT.size());

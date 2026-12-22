@@ -19,14 +19,14 @@ class DictionaryWordSelectActivity final : public Activity {
   explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                         std::unique_ptr<Page> page, int marginLeft, int marginTop,
                                         std::string lookupText = {}, VocabularyContext vocabulary = {},
-                                        std::string context = {})
+                                        std::string entry = {})
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         marginLeft(marginLeft),
         marginTop(marginTop),
         lookupText(std::move(lookupText)),
         vocabulary(std::move(vocabulary)),
-        context(std::move(context)) {}
+        entry(std::move(entry)) {}
 
   void onEnter() override;
   void loop() override;
@@ -44,7 +44,8 @@ class DictionaryWordSelectActivity final : public Activity {
 
   std::string lookupText;
   VocabularyContext vocabulary;
-  std::string context;  // sentence around the selection, for Ask AI
+  std::string entry;  // the entry the word card showed; empty = look the text up
+  void openDefinition(std::string&& headword, std::string&& definition, bool html, bool save);
   bool lookupPending = false;
   Dictionary dict;
   bool dictOpenAttempted = false;

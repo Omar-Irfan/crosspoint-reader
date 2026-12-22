@@ -22,7 +22,6 @@
 #include "clippings/SelectionGeometry.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
-#include "util/AiAssist.h"
 #include "util/BookLexiconFormat.h"
 #include "util/DictionaryFont.h"
 #include "util/DictionaryRegistry.h"
@@ -64,33 +63,13 @@ ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputM
       initialY(initialY),
       mode(mode) {}
 
-ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             std::span<const std::unique_ptr<Page>> borrowedPages, const int marginLeft,
-                                             const int marginTop, const Selection selection, const int initialX,
-                                             const int initialY)
-    : Activity("ClipSelection", renderer, mappedInput),
-      borrowedPages(borrowedPages),
-      initialSelection(selection),
-      marginLeft(marginLeft),
-      marginTop(marginTop),
-      initialX(initialX),
-      initialY(initialY),
-      mode(Mode::DefinitionLookup) {}
-
 void ClipSelectionActivity::onEnter() {
   Activity::onEnter();
   std::string dictionaryPath;
-  lookupAvailable =
-      mode == Mode::DefinitionLookup || DictionaryRegistry::resolveBasePath(SETTINGS.dictionaryName, dictionaryPath);
-  if (fontId == 0) fontId = SETTINGS.getReaderFontId();
+  lookupAvailable = DictionaryRegistry::resolveBasePath(SETTINGS.dictionaryName, dictionaryPath);
+  fontId = SETTINGS.getReaderFontId();
   lineHeight = renderer.getLineHeight(fontId);
   const bool extracted = extractWords();
-  if (!extracted && mode == Mode::DefinitionLookup) {
-    static constexpr StrId OPTIONS[] = {StrId::STR_BACK};
-    actionPopup.show(StrId::STR_DICT_LOW_MEMORY, OPTIONS, 1, 0, [this](int) { cancel(); });
-    requestUpdate();
-    return;
-  }
   if (!extracted || wordCount == 0) {
     if (wordCount == 0) LOG_ERR("CLIP", "No selectable words on current page");
     cancel();
@@ -107,11 +86,7 @@ void ClipSelectionActivity::onEnter() {
   if (initialSelection.valid) {
     for (size_t i = 0; i < wordCount; ++i) {
       const auto& word = words[i];
-      // The definition viewer shows the whole range; otherwise (restoring after a lookup) only place the cursor and
-      // leave rangeStart unset so the user can freely pick a new word.
-      if (mode == Mode::DefinitionLookup && word.pageOffset == initialSelection.firstPage &&
-          word.pageWordIndex == initialSelection.firstWord)
-        rangeStart = static_cast<int>(i);
+      // Only place the cursor and leave rangeStart unset so the user can freely pick a new word.
       if (word.pageOffset == initialSelection.lastPage && word.pageWordIndex == initialSelection.lastWord)
         selected = static_cast<int>(i);
     }
@@ -128,12 +103,8 @@ void ClipSelectionActivity::onEnter() {
   }
   if (mode != Mode::Clip && lookupAvailable && !mappedInput.hasTouch()) {
     peekEnabled = true;
-    if (peekSource) {
-      peekDictReady = true;
-    } else {
-      peekDictReady = peekDict.open(SETTINGS.dictionaryName);
-      if (peekDictReady && peekDict.needsIndex()) peekDictReady = peekDict.buildIndex();
-    }
+    peekDictReady = peekDict.open(SETTINGS.dictionaryName);
+    if (peekDictReady && peekDict.needsIndex()) peekDictReady = peekDict.buildIndex();
     peekLexicon.open(bookLexiconPath);
     runPeek();
   }
@@ -148,22 +119,7 @@ void ClipSelectionActivity::onExit() {
 bool ClipSelectionActivity::extractWords() {
   wordCount = 0;
   size_t capacity = 0;
-  if (mode == Mode::DefinitionLookup) {
-    for (size_t i = 0; i < pageCount(); ++i) {
-      for (const auto& element : pageAt(i).elements) {
-        if (element->getTag() == TAG_PageLine) {
-          const auto* block = static_cast<const PageLine&>(*element).getBlock();
-          if (block && block->valid()) capacity += block->wordCount();
-        }
-      }
-    }
-    const size_t bytes = capacity * sizeof(WordBox);
-    const auto heap = HalMemory::getDefaultHeap();
-    if (capacity > UINT16_MAX || heap.largestBlockBytes < bytes || heap.freeBytes < bytes + 8192) {
-      LOG_ERR("DICT", "Low heap for selection (%u bytes)", static_cast<unsigned>(bytes));
-      return false;
-    }
-  } else if (pageCount() > 0) {
+  if (pageCount() > 0) {
     size_t firstPageWords = 0;
     for (const auto& element : pageAt(0).elements) {
       if (element->getTag() == TAG_PageLine) {
@@ -260,10 +216,8 @@ bool ClipSelectionActivity::extractWords() {
       }
       if (wordCount != lineStart) ++rowCount;
       if (wordCount == capacity) {
-        if (mode != Mode::DefinitionLookup) {
-          LOG_ERR("CLIP", "Selectable word cap hit (%u); multi-page selection was truncated",
-                  static_cast<unsigned>(capacity));
-        }
+        LOG_ERR("CLIP", "Selectable word cap hit (%u); multi-page selection was truncated",
+                static_cast<unsigned>(capacity));
         break;
       }
     }
@@ -506,7 +460,7 @@ int prepositionClass(const std::string& word, const bool formula) {
 
 // True when a card line is a verb + preposition sense ("رغب عنه: زهد فيه") using preposition class `cls`.
 bool lineUsesPreposition(const std::string& line, const int cls) {
-  const size_t colon = line.find(':');
+  const size_t colon = line.substr(0, line.find("<i>")).find(':');
   if (colon == std::string::npos || line.rfind("<b>", 0) == 0) return false;
   const std::string label = peekBare(peekPlain(line.substr(0, colon)));
   if (label.rfind("ومن", 0) == 0 || label.rfind("او ", 0) == 0 || label.rfind("عند", 0) == 0 ||
@@ -524,6 +478,49 @@ bool lineUsesPreposition(const std::string& line, const int cls) {
   return false;
 }
 
+// The entry with the sense for preposition class `cls` first, if it has one.
+std::string promoteSense(const std::string& entry, const int cls) {
+  auto paragraphs = peekParagraphs(entry);
+  if (cls == 0 || paragraphs.size() < 3) return entry;
+  // Readers take the first sense they see: when the next word is a preposition that one of the verb's lines uses,
+  // that line becomes the main meaning and the general one moves down.
+  // The sense may be a line of its own or one item of the «ومن معانيه: a · b» list.
+  static const std::string LIST = "ومن معانيه: ";
+  static const std::string DOT = " · ";
+  std::string promoted;
+  for (size_t i = 2; i < paragraphs.size() && promoted.empty(); ++i) {
+    std::string& line = paragraphs[i];
+    if (line.rfind(LIST, 0) != 0) {
+      if (lineUsesPreposition(line, cls)) {
+        promoted = std::move(line);
+        paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
+      }
+      continue;
+    }
+    size_t start = LIST.size();
+    while (start < line.size()) {
+      size_t end = line.find(DOT, start);
+      if (end == std::string::npos) end = line.size();
+      const std::string item = line.substr(start, end - start);
+      if (lineUsesPreposition(item, cls)) {
+        promoted = item;
+        // Remove the item and one separator next to it; drop the line when nothing is left.
+        const size_t cutStart = start > LIST.size() ? start - DOT.size() : start;
+        const size_t cutEnd = start > LIST.size() || end == line.size() ? end : end + DOT.size();
+        line.erase(cutStart, cutEnd - cutStart);
+        if (line.size() <= LIST.size()) paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
+        break;
+      }
+      start = end + DOT.size();
+    }
+  }
+  if (promoted.empty()) return entry;
+  paragraphs.insert(paragraphs.begin() + 1, std::move(promoted));
+  std::string out;
+  for (const auto& paragraph : paragraphs) out += "<p>" + paragraph + "</p>";
+  return out;
+}
+
 }  // namespace
 
 // Splits a card into headword, root box, main meaning and the other lines. The card's last line names its source
@@ -536,41 +533,6 @@ bool ClipSelectionActivity::splitPeek(const std::string& definition, std::string
     if (last.find("<b>") == std::string::npos &&
         (last.find("معجم") != std::string::npos || last.find("من إعدادنا") != std::string::npos))
       paragraphs.pop_back();
-  }
-  // Readers take the first sense they see: when the next word is a preposition that one of the verb's lines uses,
-  // that line becomes the main meaning and the general one moves down.
-  // The sense may be a line of its own or one item of the «ومن معانيه: a · b» list.
-  if (peekNextPrep != 0 && paragraphs.size() > 2) {
-    static const std::string LIST = "ومن معانيه: ";
-    static const std::string DOT = " · ";
-    std::string promoted;
-    for (size_t i = 2; i < paragraphs.size() && promoted.empty(); ++i) {
-      std::string& line = paragraphs[i];
-      if (line.rfind(LIST, 0) != 0) {
-        if (lineUsesPreposition(line, peekNextPrep)) {
-          promoted = std::move(line);
-          paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
-        }
-        continue;
-      }
-      size_t start = LIST.size();
-      while (start < line.size()) {
-        size_t end = line.find(DOT, start);
-        if (end == std::string::npos) end = line.size();
-        const std::string item = line.substr(start, end - start);
-        if (lineUsesPreposition(item, peekNextPrep)) {
-          promoted = item;
-          // Remove the item and one separator next to it; drop the line when nothing is left.
-          const size_t cutStart = start > LIST.size() ? start - DOT.size() : start;
-          const size_t cutEnd = start > LIST.size() || end == line.size() ? end : end + DOT.size();
-          line.erase(cutStart, cutEnd - cutStart);
-          if (line.size() <= LIST.size()) paragraphs.erase(paragraphs.begin() + static_cast<long>(i));
-          break;
-        }
-        start = end + DOT.size();
-      }
-    }
-    if (!promoted.empty()) paragraphs.insert(paragraphs.begin() + 1, std::move(promoted));
   }
   const std::string& header = paragraphs[0];
   const size_t boldStart = header.find("<b>");
@@ -640,6 +602,7 @@ void ClipSelectionActivity::runPeek() {
   peekShownAt = started;
   peekFound = false;
   peekPrepared = false;
+  peekEntry.clear();
   peekMeaning.clear();
   peekPages.clear();
   peekHead.clear();
@@ -650,7 +613,6 @@ void ClipSelectionActivity::runPeek() {
   std::string definition;
   std::string headword;
   Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
-  Dictionary& dictionary = peekSource ? *peekSource : peekDict;
   bool prepared = false;
   if (peekLexicon.isOpen()) {
     std::string before;
@@ -661,7 +623,7 @@ void ClipSelectionActivity::runPeek() {
     if (following >= 0) buildSelectedText(following, following, after);
     prepared = peekLexicon.lookup(before, text, after, definition);
   }
-  if (!prepared && (!peekDictReady || !dictionary.lookup(text.c_str(), definition, headword, &result))) return;
+  if (!prepared && (!peekDictReady || !peekDict.lookup(text.c_str(), definition, headword, &result))) return;
   // The word after the cursor in reading order, for verb + preposition senses.
   peekNextPrep = 0;
   if (!prepared && words[selected].endOffset != UINT32_MAX) {
@@ -688,6 +650,11 @@ void ClipSelectionActivity::runPeek() {
       }
       peekNextPrep = prepositionClass(peekBare(nextText), false);
     }
+  }
+  definition = promoteSense(definition, peekNextPrep);
+  if (entryLayout::matches(definition)) {
+    peekEntry = definition;
+    definition = entryLayout::withoutEnglish(std::move(definition));  // the card is Arabic only
   }
   std::string main;
   std::string rest;
@@ -867,10 +834,8 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
     requestUpdate();
     return;
   }
-  // The surrounding text is only used by Ask AI, for lookups started from the book.
-  if (action == ClippingResult::Action::Lookup && mode != Mode::DefinitionLookup && AiAssist::isConfigured()) {
-    buildContext(first, last, result.context);
-  }
+  if (action == ClippingResult::Action::Lookup && first == last && peekWord == first)
+    result.entry = std::move(peekEntry);
   result.startPageOffset = words[first].pageOffset;
   result.endPageOffset = words[last].pageOffset;
   result.startWordIndex = words[first].pageWordIndex;
@@ -925,7 +890,7 @@ bool endsSentence(const char* word) {
 
 }  // namespace
 
-// Background text around [first, last] on the loaded pages, for Ask AI and the card log: the
+// Background text around [first, last] on the loaded pages, for the card log: the
 // selection's sentence and extraSentences more each way, at most maxWordsEachSide words. A paragraph
 // start also counts as a sentence start, so a heading or the end of the
 // previous paragraph can be included. Text before the current page is not
@@ -1139,7 +1104,7 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
     return true;
 
   if (buttons & Input::INPUT_BACK) {
-    if (rangeStart >= 0 && mode != Mode::DefinitionLookup) {
+    if (rangeStart >= 0) {
       rangeStart = -1;
       requestUpdate();
     } else {
@@ -1149,6 +1114,9 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
   }
 
   if (buttons & Input::INPUT_CONFIRM) {
+    if (peekEnabled && peekWord != selected) {  // Confirm came before the card: open the entry it would have shown
+      runPeek();
+    }
     if (peekEnabled) cardEntryOpened = true;
     if (peekEnabled) rangeStart = selected;  // the peek has no separate Select step: Confirm opens the full entry
     confirmSelection(isLookup() ? ClippingResult::Action::Lookup : ClippingResult::Action::Clip);
