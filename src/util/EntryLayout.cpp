@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <string_view>
 
 #include "CrossPointSettings.h"
@@ -188,11 +189,12 @@ class Builder {
   bool ok = true;
   bool full = false;  // the card has no room left
 
-  // `gap` is the space above, dropped at the top of a page.
-  void add(const Words& words, const int gap, const bool bullet, const bool mustFit, const bool rtl = true) {
+  // `gap` is the space above, dropped at the top of a page; `reserve` keeps the right side free for another word.
+  void add(const Words& words, const int gap, const bool bullet, const bool mustFit, const bool rtl = true,
+           const int reserve = 0) {
     if (!ok || full || words.empty()) return;
     const int indent = bullet ? INDENT : 0;
-    const int width = request.width - indent;
+    const int width = request.width - indent - reserve;
     prepareFonts(words);
     std::vector<int> widths(words.size());
     for (size_t i = 0; i < words.size(); ++i) widths[i] = measure(words[i]);
@@ -237,12 +239,12 @@ class Builder {
         }
         newPage();
       }
-      if (!emit(words, widths, rows[r].first, rows[r].last, rows[r].height, rtl ? width - rows[r].width : 0, r == 0,
-                rtl))
+      if (!emit(words, widths, rows[r].first, rows[r].last, rows[r].height, rtl ? width - rows[r].width : indent,
+                r == 0, rtl))
         return;
       if (bullet && r == 0) {
         const int middle = y - rows[r].height + rows[r].height * 11 / 20;
-        addRule(request.width - BULLET - 2, middle - BULLET / 2, BULLET, BULLET);
+        addRule(rtl ? request.width - BULLET - 2 : 2, middle - BULLET / 2, BULLET, BULLET);
       }
     }
   }
@@ -250,6 +252,15 @@ class Builder {
   // Starts a new page when the next `height` pixels would not fit on this one but would on a fresh one.
   void keepTogether(const int height) {
     if (ok && !request.card && y > 0 && y + height > request.height && height <= request.height) newPage();
+  }
+
+  bool fits(const int height) const { return y + height <= request.height; }
+
+  int textWidth(const Words& words) const {
+    prepareFonts(words);
+    int total = 0;
+    for (const auto& word : words) total += measure(word) + renderer.getSpaceWidth(fontBySlot[word.slot]);
+    return total;
   }
 
   int textHeight(const Words& words, const int width) const {
@@ -487,7 +498,7 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
   const auto addMeaning = [&](const Words& words, const std::string_view english, const int above, const bool bullet,
                               const bool mustFit) {
     Words translation;
-    if (!request.card) appendWords(translation, english, 0, English, English);
+    appendWords(translation, english, 0, English, English);
     if (!translation.empty()) {
       out.keepTogether(above + out.textHeight(words, request.width - (bullet ? INDENT : 0)) +
                        out.textHeight(translation, request.width));
@@ -528,6 +539,31 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
   }
 
   bool ruled = false;
+  // On the card a further meaning is one short English line. Another word stands opposite it on the right, or above it
+  // when it is long. A meaning that does not fit is left out; a shorter one after it may still find room.
+  const auto addShort = [&](const Words& words, const std::string_view english, const bool otherWord) {
+    Words translation;
+    appendWords(translation, english, 0, English, English);
+    Words word;
+    if (otherWord) {
+      std::copy_if(words.begin(), words.end(), std::back_inserter(word), [](const Word& w) { return w.slot == Main; });
+    }
+    const int wordWidth = word.empty() ? 0 : out.textWidth(word);
+    const bool beside = wordWidth <= request.width / 2;
+    const int reserve = beside && wordWidth > 0 ? wordWidth + INDENT : 0;
+    const int wordHeight = word.empty() ? 0 : out.textHeight(word, request.width);
+    const int englishHeight = out.textHeight(translation, request.width - INDENT - reserve);
+    const int height = beside ? std::max(englishHeight, wordHeight) : englishHeight + wordHeight;
+    if (!out.fits((ruled ? 0 : 2 * gap) + 2 * gap + height)) return;
+    if (!ruled) out.rule(gap);
+    ruled = true;
+    const int top = out.y + 2 * gap;
+    out.y = top;
+    out.add(word, 0, false, true);
+    if (beside) out.y = top;
+    out.add(translation, 0, true, true, false, reserve);
+    out.y = std::max(out.y, top + height);
+  };
   for (; next < all.size() && out.ok && !out.full; ++next) {
     std::string_view text = all[next].html;
     uint32_t offset = all[next].offset;
@@ -540,8 +576,6 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
       out.add(words, 0, false, true);
       break;
     }
-    if (!ruled) out.rule(gap);
-    ruled = true;
     const bool otherWord = startsWith(text, OR) || startsWith(text, "<b>");
     if (startsWith(text, OTHER_MEANINGS)) {
       text.remove_prefix(OTHER_MEANINGS.size());
@@ -557,7 +591,13 @@ bool build(const GfxRenderer& renderer, const std::string& html, const Fonts& fo
       if (first && otherWord && startsWith(item, OR) && !words.empty()) words[0].slot = Small;
       if (!(first && otherWord)) boldLabel(words, 0);
       const int above = english.empty() || request.card ? gap : 2 * gap;
-      addMeaning(words, english, first && otherWord ? 2 * above : above, !(first && otherWord), true);
+      if (request.card && !english.empty()) {
+        addShort(words, english, first && otherWord);
+      } else {
+        if (!ruled) out.rule(gap);
+        ruled = true;
+        addMeaning(words, english, first && otherWord ? 2 * above : above, !(first && otherWord), true);
+      }
       if (dot == std::string_view::npos) break;
       text.remove_prefix(dot + DOT.size());
       offset += static_cast<uint32_t>(dot + DOT.size());

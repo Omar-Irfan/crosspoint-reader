@@ -89,6 +89,10 @@ name their own headword and root.
 
 When a selected phrase is not itself a dictionary entry, each word (up to 16) is looked up on its own. The definition screen lists the words in order, each followed by its dictionary form when that differs (`العابدين — عابد`) and the first lines of its definition. Lines that only name another form of a word (`plural of …`, `jussive of …`) are skipped when the entry has real meanings, and with the word breakdown the section of the entry matching the word's stem is used. With a merged dictionary, each word's lines start with the name of the source they came from (`[Wiktionary]`): the first source in the merged entry that has the word. A word with no entry is shown alone with a trailing dash. If no word is found, **Not found** appears. Glossed phrases are not saved to the vocabulary history.
 
+## Word Card Language
+
+Entries of the Arabic lexicon can carry English help. **Word Card Language** (Settings > Reader) sets what the word card shows: **Arabic & English** puts the English under the main meaning and gives each further meaning one short English line, with a different word standing opposite it in Arabic; **Arabic Only** leaves the English to the full page. Meanings that do not fit are on the full page. Other dictionaries are not affected.
+
 ## Card Lookups
 
 With **Save Vocabulary Lookups** on, words whose card the cursor rests on for two seconds or more, or whose full entry is opened from the card, are appended to `/Lookups.txt` at the root of the SD card. The file never leaves the reader by itself. It is UTF-8 JSON Lines, one record per stop: `timestamp`, `word`, `headword`, `meaning` (the main meaning shown), `sentence` (up to 12 words each side), `title`, `spine`, `start_offset`, `seconds` (time on the word), `found`, `prepared` (the meaning came from the book), `opened_entry`, and `start_word` (the cursor was placed there when the card opened, so the stop may not be a lookup).

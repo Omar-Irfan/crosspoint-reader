@@ -223,6 +223,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // How Select opens the reader menu: the classic full-screen list, or a toolbar
   // overlay (top/bottom bars with Contents / Text / More bottom-sheet panels)
   // painted over the page.
+  // Language of the word card, for entries that carry English help.
+  enum WORD_CARD_LANGUAGE { CARD_ARABIC_ENGLISH = 0, CARD_ARABIC = 1, WORD_CARD_LANGUAGE_COUNT };
+
   enum READER_MENU_STYLE { READER_MENU_LIST = 0, READER_MENU_TOOLBAR = 1, READER_MENU_STYLE_COUNT };
 
   enum TILT_PAGE_TURN { TILT_OFF = 0, TILT_NORMAL = 1, TILT_NVERTED = 2, TILT_PAGE_TURN_COUNT };
@@ -381,6 +384,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionaryName[32] = "";
   // Save successful dictionary lookups to vocabulary history (default off).
   uint8_t vocabularyHistoryEnabled = 0;
+  uint8_t wordCardLanguage = CARD_ARABIC_ENGLISH;
   // Master switch for all SD-card plugin discovery/execution. New installs keep
   // this disabled; settings migration enables it when pre-existing plugin files
   // are found so a firmware update never silently disables an existing setup.

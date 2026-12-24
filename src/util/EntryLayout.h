@@ -9,7 +9,8 @@
 
 // Lays an entry of the Arabic lexicon out so it reads at a glance: a big bold headword, the main meaning in larger
 // text, the other meanings as a bulleted list with bold labels, and examples and the source in small text.
-// The word card and the full dictionary page share it. It needs far less memory than the chapter layout engine.
+// The word card and the full dictionary page share it. English help stands under its meaning; on the card the further
+// meanings show their English only. It needs far less memory than the chapter layout engine.
 namespace entryLayout {
 
 struct Fonts {

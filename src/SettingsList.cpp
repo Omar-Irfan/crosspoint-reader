@@ -111,6 +111,9 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          StrId::STR_CAT_READER));
   emit(SettingInfo::Toggle(StrId::STR_SAVE_VOCABULARY_LOOKUPS, &CrossPointSettings::vocabularyHistoryEnabled,
                            "vocabularyHistoryEnabled", StrId::STR_CAT_READER));
+  emit(SettingInfo::Enum(StrId::STR_WORD_CARD_LANGUAGE, &CrossPointSettings::wordCardLanguage,
+                         {StrId::STR_CARD_ARABIC_ENGLISH, StrId::STR_CARD_ARABIC}, "wordCardLanguage",
+                         StrId::STR_CAT_READER));
   // --- Controls ---
 #if FREEINK_CAP_HAPTIC
   emit(SettingInfo::Enum(StrId::STR_VIBRATION, &CrossPointSettings::vibration,

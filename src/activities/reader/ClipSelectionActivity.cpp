@@ -654,13 +654,15 @@ void ClipSelectionActivity::runPeek() {
   definition = promoteSense(definition, peekNextPrep);
   if (entryLayout::matches(definition)) {
     peekEntry = definition;
-    definition = entryLayout::withoutEnglish(std::move(definition));  // the card is Arabic only
+    if (SETTINGS.wordCardLanguage == CrossPointSettings::CARD_ARABIC) {
+      definition = entryLayout::withoutEnglish(std::move(definition));
+    }
   }
   std::string main;
   std::string rest;
   if (!splitPeek(definition, main, rest)) return;
   if (peekHead.empty()) peekHead = headword;
-  if (cardLogEnabled) peekMeaning = peekPlain(main);
+  if (cardLogEnabled) peekMeaning = peekPlain(entryLayout::withoutEnglish(main));
   peekPrepared = prepared;
 
   // The card has its own text sizes: following a large book size would leave room for the headword and little else.
