@@ -16,6 +16,7 @@
 #include <cmath>
 #include <vector>
 
+#include "BookSync.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
 #include "ProgressMapper.h"
@@ -184,7 +185,8 @@ void runJob() {
         wakeFetched.store(i + 1);
       }
       if (!cancelled) readingtimesync::run(job.readingTime);
-    }  // the sync connection closes before the updater opens its own
+    }  // the sync connection closes before the next one opens
+    if (!cancelled) booksync::run([] { return cancelled.load(); });
 #if !defined(SIMULATOR)
     // The RTC is only set by hand otherwise, so a clock that came wrong stays wrong.
     if (!cancelled && job.checkUpdate && trustedtime::syncNow(3000)) clockSynced = true;
@@ -353,8 +355,10 @@ std::optional<KOReaderProgress> takeResult(const std::string& bookPath) {
 
 void startWakeSync() {
 #if defined(BOARD_HAS_PSRAM) || defined(SIMULATOR)
-  if (running || !enabled() || !wake.empty() || bleturner::holdsHeap()) return;
-  for (const auto& book : RECENT_BOOKS.getBooks()) wake.push_back(Fetched{book.path});
+  if (running || !wake.empty() || bleturner::holdsHeap()) return;
+  if (enabled()) {
+    for (const auto& book : RECENT_BOOKS.getBooks()) wake.push_back(Fetched{book.path});
+  }
   job = Job{};
   if (!prepareWifi()) {
     wake.clear();

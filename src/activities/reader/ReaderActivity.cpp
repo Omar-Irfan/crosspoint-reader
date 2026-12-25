@@ -18,6 +18,7 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
+#include "network/BookSync.h"
 #include "util/PluginEvents.h"
 #include "util/ReadingLog.h"
 
@@ -68,6 +69,8 @@ void ReaderActivity::onEnter() {
     return;
   }
 
+  booksync::setOpenBook(bookPath);  // not replaced or removed while it is on screen
+
   // Clear remembered book after opening it
   if (!APP_STATE.openEpubPath.empty()) {
     APP_STATE.openEpubPath.clear();
@@ -98,6 +101,7 @@ void ReaderActivity::rememberBookOnceRendered() {
 
 void ReaderActivity::onExit() {
   Activity::onExit();
+  booksync::setOpenBook("");
 
   // Keep rebuildable font buffers from pinning the heap between reading sessions.
   if (auto* fontCache = renderer.getFontCacheManager()) {
