@@ -59,6 +59,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/AutoSync.h"
+#include "network/BookSync.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/ScreenshotUtil.h"
@@ -194,6 +195,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
     return;
   }
 
+  booksync::noteDeleted(srcPath);  // under its new name the book reaches the other devices as a new file
   const std::string newCachePath = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(dstPath));
   bool cacheMoved = false;
   if (!oldCachePath.empty() && Storage.exists(oldCachePath.c_str())) {

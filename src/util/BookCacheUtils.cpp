@@ -7,6 +7,7 @@
 #include <Xtc.h>
 
 #include "ClippingStore.h"
+#include "network/BookSync.h"
 
 bool isBookCacheDirectoryName(const char* name) {
   if (!name) {
@@ -33,8 +34,9 @@ void clearBookCache(const std::string& path) {
   LOG_DBG("BookCache", "Done checking metadata cache for: %s", path.c_str());
 }
 
-bool removeBookFile(const std::string& path) {
+bool removeBookFile(const std::string& path, const bool note) {
   if (!Storage.remove(path.c_str())) return false;
+  if (note) booksync::noteDeleted(path);  // so that it leaves the other devices too
   // Every delete path (web /delete, WebDAV, file browser) goes through here; without
   // this the Library keeps listing the book until something else dirties the index.
   if (library::isLibraryBookFile(path)) library::markLibraryIndexDirty();

@@ -37,6 +37,7 @@
 #include <cstring>
 #include <string_view>
 
+#include "BookSync.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
@@ -1338,6 +1339,7 @@ void CrossPointWebServer::handleRename() const {
   clearBookCache(itemPath.c_str());
   file.close();
   const bool success = ClippingStore::moveBook(itemPath.c_str(), newPath.c_str());
+  if (success) booksync::noteDeleted(itemPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Renamed file: %s -> %s", itemPath.c_str(), newPath.c_str());
@@ -1436,6 +1438,7 @@ void CrossPointWebServer::handleMove() const {
   clearBookCache(itemPath.c_str());
   file.close();
   const bool success = ClippingStore::moveBook(itemPath.c_str(), newPath.c_str());
+  if (success) booksync::noteDeleted(itemPath.c_str());
 
   if (success) {
     LOG_DBG("WEB", "Moved file: %s -> %s", itemPath.c_str(), newPath.c_str());

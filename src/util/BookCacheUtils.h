@@ -10,4 +10,5 @@ void clearBookCache(const std::string& path);
 bool isBookCacheDirectoryName(const char* name);
 
 // Delete a local book and its local clipping state after the file is removed.
-bool removeBookFile(const std::string& path);
+// note: tell book sync that the reader deleted it; false when sync itself removes it.
+bool removeBookFile(const std::string& path, bool note = true);

@@ -6,6 +6,7 @@
 #include <LibraryBuilder.h>
 #include <Logging.h>
 
+#include "BookSync.h"
 #include "ClippingStore.h"
 #include "ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
@@ -565,6 +566,7 @@ void WebDAVHandler::handleMove(WebServer& s) {
   clearBookCache(srcPath.c_str());
   file.close();
   const bool success = ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str());
+  if (success) booksync::noteDeleted(srcPath.c_str());
 
   if (success) {
     s.send(dstExists ? 204 : 201);
