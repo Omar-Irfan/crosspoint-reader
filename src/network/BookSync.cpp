@@ -50,6 +50,7 @@ struct Index {
 struct Server {
   std::string url, id, key;
   bool linked = false;
+  uint32_t address = 0;  // where the Mac was last; asked as well, since a broadcast can get lost
 };
 
 std::mutex lock;  // the notes file and openBook: written by the main task, read by the sync task
@@ -80,7 +81,7 @@ bool skipped(const std::string& name) {
 Server loadServer() {
   JsonDocument doc;
   if (!Storage.exists(SERVER_FILE) || deserializeJson(doc, Storage.readFile(SERVER_FILE).c_str())) return {};
-  return {"", doc["id"] | "", doc["key"] | "", doc["linked"] | false};
+  return {"", doc["id"] | "", doc["key"] | "", doc["linked"] | false, doc["address"] | 0u};
 }
 
 bool saveServer(const Server& server) {
@@ -88,6 +89,7 @@ bool saveServer(const Server& server) {
   doc["id"] = server.id;
   doc["key"] = server.key;
   doc["linked"] = server.linked;
+  doc["address"] = server.address;
   String text;
   serializeJson(doc, text);
   return Storage.writeFile(SERVER_FILE, text);
@@ -126,7 +128,7 @@ std::vector<uint32_t> broadcastAddresses() {
 
 // Asks the network where the library is. A linked device takes only an answer that knows its key, so on somebody else's
 // Wi-Fi it says nothing about itself and follows no foreign list.
-std::string findMac(const Server& server, const std::function<bool()>& stop) {
+std::string findMac(Server& server, const std::function<bool()>& stop) {
   const int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (fd < 0) return "";
   const int yes = 1;
@@ -137,6 +139,7 @@ std::string findMac(const Server& server, const std::function<bool()>& stop) {
   to.sin_family = AF_INET;
   to.sin_port = htons(FIND_PORT);
   std::vector<uint32_t> targets = broadcastAddresses();
+  if (server.address) targets.push_back(server.address);
 #if defined(SIMULATOR)
   if (const char* port = getenv("CROSSPOINT_SIM_LIBRARY_PORT")) {
     to.sin_port = htons(static_cast<uint16_t>(atoi(port)));
@@ -149,7 +152,7 @@ std::string findMac(const Server& server, const std::function<bool()>& stop) {
   sha.update(reinterpret_cast<const uint8_t*>(secret.data()), secret.size());
   const std::string proof = sha.hex();
   std::string url;
-  for (int i = 0; i < 6 && url.empty() && !stop(); i++) {
+  for (int i = 0; i < 10 && url.empty() && !stop(); i++) {
     for (const uint32_t target : targets) {
       if (i % 2) break;
       to.sin_addr.s_addr = target;
@@ -171,6 +174,7 @@ std::string findMac(const Server& server, const std::function<bool()>& stop) {
              static_cast<unsigned>(ip >> 16 & 255), static_cast<unsigned>(ip >> 8 & 255),
              static_cast<unsigned>(ip & 255), port);
     url = text;
+    server.address = from.sin_addr.s_addr;
   }
   close(fd);
   return url;
@@ -395,6 +399,7 @@ void run(const std::function<bool()>& stop) {
     server = {"", randomHex(2), randomHex(8), false};
     if (!saveServer(server)) return;
   }
+  const uint32_t before = server.address;
   server.url = findMac(server, stop);
   if (server.url.empty() || stop()) {
     LOG_DBG(TAG, "The Mac is not on this network");
@@ -429,7 +434,7 @@ void run(const std::function<bool()>& stop) {
     LOG_DBG(TAG, "The Mac did not answer (%d)", status);
     return;
   }
-  if (!server.linked) {
+  if (!server.linked || server.address != before) {
     server.linked = true;
     saveServer(server);
   }
