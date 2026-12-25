@@ -46,6 +46,8 @@ struct Entry {
 struct Index {
   std::map<std::string, Entry> files;
   Deletions deleted;
+  bool filesMoved =
+      false;  // a file came, changed or went by another way (a cable, a card reader): the book list is old
 };
 struct Server {
   std::string url, id, key;
@@ -153,6 +155,16 @@ std::string findMac(Server& server, const std::function<bool()>& stop) {
   const std::string proof = sha.hex();
   std::string url;
   for (int i = 0; i < 10 && url.empty() && !stop(); i++) {
+#if defined(SIMULATOR)
+    // Phones and some routers drop broadcasts: after two tries, ask every address of a home network one by one.
+    if (i == 4 && !getenv("CROSSPOINT_SIM_LIBRARY_PORT")) {
+      const std::vector<uint32_t> networks = targets;
+      for (const uint32_t network : networks) {
+        if ((ntohl(network) & 255) != 255 || ntohl(network) == INADDR_BROADCAST) continue;
+        for (uint32_t host = 1; host < 255; host++) targets.push_back(htonl((ntohl(network) & ~255u) | host));
+      }
+    }
+#endif
     for (const uint32_t target : targets) {
       if (i % 2) break;
       to.sin_addr.s_addr = target;
@@ -275,6 +287,7 @@ bool collect(const std::string& dir, Index& index, Local& found, const std::func
       e.hash = hashFile("/" + path, stop);
       if (e.hash.empty()) return false;
       e.synced = known.synced;
+      index.filesMoved = true;
       known = e;
     }
     found[path] = {known.hash, known.synced};
@@ -402,7 +415,7 @@ void run(const std::function<bool()>& stop) {
   const uint32_t before = server.address;
   server.url = findMac(server, stop);
   if (server.url.empty() || stop()) {
-    LOG_DBG(TAG, "The Mac is not on this network");
+    LOG_INF(TAG, "The Mac is not on this network");
     return;
   }
   const auto ignore = [](const uint8_t*, size_t) { return true; };
@@ -443,7 +456,9 @@ void run(const std::function<bool()>& stop) {
   if (!takeNotes(index)) return;
   const bool whole =
       std::all_of(std::begin(TOPS), std::end(TOPS), [&](const char* top) { return collect(top, index, local, stop); });
-  std::erase_if(index.files, [&](const auto& e) { return whole && !local.count(e.first); });
+  if (whole && std::erase_if(index.files, [&](const auto& e) { return !local.count(e.first); }))
+    index.filesMoved = true;
+  if (index.filesMoved) library::markLibraryIndexDirty();
   saveIndex(index);
   if (!whole) return;
 
