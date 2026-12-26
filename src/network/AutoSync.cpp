@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <BlePageTurner.h>
 #include <Epub.h>
+#include <FsHelpers.h>
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
@@ -34,7 +35,9 @@ namespace autosync {
 namespace {
 constexpr char TAG[] = "ASYNC";
 constexpr char PENDING_FILE[] = "/.crosspoint/sync_pending.json";
-constexpr size_t MAX_BOOKS = 8;
+constexpr size_t MAX_BOOKS = 10;
+constexpr size_t MAX_WAKE_BOOKS = 16;
+constexpr uint32_t YEAR_2020 = 1577836800;  // earlier than this the clock was not set
 constexpr unsigned long JOIN_TIMEOUT_MS = 15000;
 constexpr unsigned long SLEEP_SEND_LIMIT_MS = 20000;
 constexpr unsigned long SLEEP_UPDATE_LIMIT_MS = 240000;
@@ -83,6 +86,8 @@ struct Fetched {
 std::vector<Fetched> wake;
 std::atomic<size_t> wakeFetched{0};
 std::atomic<bool> updateWaiting{false};
+booksync::Opened opened;     // written by the sync task, read once it has ended
+bool openedWaiting = false;  // a sync ran since applyOpened()
 
 #if !defined(SIMULATOR)
 bool stopRequested() { return cancelled; }
@@ -186,7 +191,7 @@ void runJob() {
       }
       if (!cancelled) readingtimesync::run(job.readingTime);
     }  // the sync connection closes before the next one opens
-    if (!cancelled) booksync::run([] { return cancelled.load(); });
+    if (!cancelled) booksync::run([] { return cancelled.load(); }, opened);
 #if !defined(SIMULATOR)
     // The RTC is only set by hand otherwise, so a clock that came wrong stays wrong.
     if (!cancelled && job.checkUpdate && trustedtime::syncNow(3000)) clockSynced = true;
@@ -211,6 +216,11 @@ void taskEntry(void*) {
 bool startTask() {
   cancelled = false;
   placeReady = false;
+  opened.clear();
+  for (const auto& book : RECENT_BOOKS.getBooks()) {
+    if (book.opened >= YEAR_2020) opened.emplace_back(book.path, book.opened);
+  }
+  openedWaiting = true;
   running = true;
   if (xTaskCreate(&taskEntry, "autosync", TASK_STACK, nullptr, 1, nullptr) == pdTRUE) return true;
   running = false;
@@ -358,6 +368,19 @@ void startWakeSync() {
   if (running || !wake.empty() || bleturner::holdsHeap()) return;
   if (enabled()) {
     for (const auto& book : RECENT_BOOKS.getBooks()) wake.push_back(Fetched{book.path});
+    // Books never opened here too: another device may be reading one.
+    if (HalFile folder = Storage.open("/Books"); folder && folder.isDirectory()) {
+      char name[256];
+      while (HalFile file = folder.openNextFile()) {
+        if (wake.size() >= MAX_WAKE_BOOKS) break;
+        file.getName(name, sizeof(name));
+        const std::string path = std::string("/Books/") + name;
+        if (file.isDirectory() || name[0] == '.' || !FsHelpers::hasEpubExtension(path)) continue;
+        if (std::none_of(wake.begin(), wake.end(), [&](const Fetched& f) { return f.bookPath == path; })) {
+          wake.push_back(Fetched{path});
+        }
+      }
+    }
   }
   job = Job{};
   if (!prepareWifi()) {
@@ -373,6 +396,44 @@ void startWakeSync() {
 
 void tick() {
   if (!running) readingtimesync::finish(job.readingTime);
+}
+
+bool applyOpened(const bool addNew) {
+  if (running || !openedWaiting) return false;
+  openedWaiting = false;
+  // Away from the Mac, a place another device sent says the same: it was reading that book then.
+  for (size_t i = 0; i < wakeFetched; i++) {
+    const auto& f = wake[i];
+    if (!f.ok || f.taken || !hasPlace(f.remote) || f.remote.timestamp < YEAR_2020 || f.remote.timestamp > UINT32_MAX) {
+      continue;
+    }
+    const auto at = static_cast<uint32_t>(f.remote.timestamp);
+    const auto& recent = RECENT_BOOKS.getBooks();
+    const auto known = std::find_if(recent.begin(), recent.end(), [&](const auto& b) { return b.path == f.bookPath; });
+    if (known != recent.end() ? at <= known->opened : !RECENT_BOOKS.isNews(f.bookPath, at)) continue;
+    const auto agreed = loadAgreement(Epub(f.bookPath, "/.crosspoint").getCachePath(), f.bookPath);
+    if (agreed && agreed->remote == f.remote.progress) continue;  // this device sent it
+    opened.emplace_back(f.bookPath, at);
+  }
+  // Oldest first: each book not in the list yet must be newer than all before it.
+  std::sort(opened.begin(), opened.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+  const int64_t now = trustedtime::trustedNow();
+  bool changed = false;
+  for (const auto& [path, at] : opened) {
+    if (at < YEAR_2020 || (now && at > now + 86400)) continue;
+    changed |= RECENT_BOOKS.openedElsewhere(path, at);
+    if (!addNew || !RECENT_BOOKS.isNews(path, at) || !FsHelpers::hasReflowableBookExtension(path) ||
+        !Storage.exists(path.c_str())) {
+      continue;
+    }
+    auto epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
+    if (!epub || !epub->load(true, true)) continue;
+    RECENT_BOOKS.addElsewhere({path, epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath(), at});
+    changed = true;
+  }
+  opened.clear();
+  if (changed) LOG_INF(TAG, "Another device opened a book; it is first now");
+  return changed;
 }
 
 void stop() {
@@ -406,7 +467,9 @@ bool sendBeforeSleep(GfxRenderer& renderer) {
   openedBooks.clear();
   // Books read before signing in (or before this device synced at all) were never queued:
   // offer every recent book; prepareSend skips the ones the server already agrees with.
-  for (const auto& book : RECENT_BOOKS.getBooks()) addUnique(books, book.path);
+  // The last one read goes last, so the server times keep the order.
+  const auto& recent = RECENT_BOOKS.getBooks();
+  for (auto it = recent.rbegin(); it != recent.rend(); ++it) addUnique(books, it->path);
   job = Job{};
   // Fetch too: another device may have read since this one woke.
   job.readingTime = readingtimesync::prepare(true);
@@ -453,6 +516,7 @@ bool sendBeforeSleep(GfxRenderer& renderer) {
   LOG_INF(TAG, "Sent %u place(s), %u waiting", static_cast<unsigned>(job.sends.size() - books.size()),
           static_cast<unsigned>(books.size()));
   savePending(books);
+  applyOpened(false);
   sleepReadingTimeArrived = readingtimesync::finish(job.readingTime);
   return !wake;
 }

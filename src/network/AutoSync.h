@@ -44,6 +44,10 @@ void startWakeSync();
 // Applies finished background work (reading time) while no book is open.
 void tick();
 
+// Puts the books other devices opened since into the recent list, once a sync has ended. addNew: also those this device
+// never opened, which reads the book. Returns whether the list changed. Call on the main task.
+bool applyOpened(bool addNew);
+
 // Starts the background check, at most once per book and wake. Returns at once.
 void startCheck(const std::string& bookPath);
 // The server's place for this book, once, when a finished check found one.

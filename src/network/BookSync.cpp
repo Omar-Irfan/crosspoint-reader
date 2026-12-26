@@ -406,7 +406,29 @@ void setOpenBook(const std::string& path) {
   openBook = path;
 }
 
-void run(const std::function<bool()>& stop) {
+namespace {
+void shareOpened(const Server& server, Opened& opened, const std::function<bool()>& stop) {
+  std::string body, answer;
+  for (const auto& [path, at] : opened) body += std::to_string(at) + "\t" + path.substr(1) + "\n";
+  opened.clear();
+  const int status = request(
+      server, "POST", "/v1/opened", body,
+      [&](const uint8_t* data, const size_t len) {
+        answer.append(reinterpret_cast<const char*>(data), len);
+        return answer.size() <= MAX_LIST;
+      },
+      stop);
+  if (status != 200) return;
+  for (size_t at = 0, end; (end = answer.find('\n', at)) != std::string::npos; at = end + 1) {
+    const size_t tab = answer.find('\t', at);
+    if (tab < end) opened.emplace_back("/" + answer.substr(tab + 1, end - tab - 1), strtoul(&answer[at], nullptr, 10));
+  }
+}
+}  // namespace
+
+void run(const std::function<bool()>& stop, Opened& opened) {
+  Opened mine;
+  mine.swap(opened);
   Server server = loadServer();
   if (server.id.size() != 16 || server.key.size() != 64) {
     server = {"", randomHex(2), randomHex(8), false};
@@ -451,6 +473,8 @@ void run(const std::function<bool()>& stop) {
     server.linked = true;
     saveServer(server);
   }
+  shareOpened(server, mine, stop);
+  opened.swap(mine);
   Index index = loadIndex();
   Local local;
   if (!takeNotes(index)) return;
