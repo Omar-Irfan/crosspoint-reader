@@ -10,6 +10,7 @@ struct RecentBook {
   std::string title;
   std::string author;
   std::string coverBmpPath;
+  uint32_t opened = 0;  // when it was last opened or read, on any device; below 2020 the clock was not set
 
   bool operator==(const RecentBook& other) const { return path == other.path; }
 };
@@ -20,6 +21,9 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
 
  private:
   std::vector<RecentBook> recentBooks;
+  uint32_t latest = 0;  // the highest `opened` ever seen: a book removed from the list does not come back
+
+  uint32_t stamp();
 
   RecentBooksStore() = default;
   ~RecentBooksStore() = default;
@@ -34,6 +38,14 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
   // Add a book to the recent list (moves to front if already exists)
   void addBook(const std::string& path, const std::string& title, const std::string& author,
                const std::string& coverBmpPath);
+
+  // Read on in the book: it is now the last one opened. No-op for a book not in the list.
+  void touch(const std::string& path);
+  // Another device opened the book. openedElsewhere() is for books in the list and returns whether it changed;
+  // isNews() says whether one that is not in the list belongs in it.
+  bool openedElsewhere(const std::string& path, uint32_t at);
+  bool isNews(const std::string& path, uint32_t at) const;
+  void addElsewhere(const RecentBook& book);
 
   void updateBook(const std::string& path, const std::string& title, const std::string& author,
                   const std::string& coverBmpPath);

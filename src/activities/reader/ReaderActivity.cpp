@@ -54,6 +54,7 @@ void ReaderActivity::disableFastInitialRefresh() { pagesUntilFullRefresh = 0; }
 void ReaderActivity::notePageTurn(const bool forward, const bool succeeded) {
   RenderLock lock(*this);
   readerSession.noteTurn(forward, succeeded);
+  pageTurned |= succeeded;
 }
 
 void ReaderActivity::onEnter() {
@@ -146,6 +147,8 @@ void ReaderActivity::recordReadingTime() {
 
 void ReaderActivity::flushReaderSession() {
   recordReadingTime();
+  if (pageTurned) RECENT_BOOKS.touch(bookPath);
+  pageTurned = false;
 
   if (!readerSession.isEmitWorthy() || !pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {
     readerSession.reset();

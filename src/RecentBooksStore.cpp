@@ -2,6 +2,7 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
+#include <TrustedTime.h>
 
 #include <algorithm>
 
@@ -13,7 +14,9 @@ void RecentBooksStore::toJson(JsonDocument& doc) const {
     obj["title"] = book.title;
     obj["author"] = book.author;
     obj["coverBmpPath"] = book.coverBmpPath;
+    obj["opened"] = book.opened;
   }
+  doc["latest"] = latest;
 }
 
 bool RecentBooksStore::fromJson(JsonVariantConst doc) {
@@ -29,11 +32,53 @@ bool RecentBooksStore::fromJson(JsonVariantConst doc) {
     book.title = obj["title"] | "";
     book.author = obj["author"] | "";
     book.coverBmpPath = obj["coverBmpPath"] | "";
+    book.opened = obj["opened"] | 0u;
     recentBooks.push_back(book);
   }
 
+  latest = doc["latest"] | 0u;
+
   LOG_DBG("RBS", "Recent books loaded from file (%d entries)", getCount());
   return true;
+}
+
+// Never behind what was seen before, so the order holds without a clock too.
+uint32_t RecentBooksStore::stamp() {
+  latest = std::max(static_cast<uint32_t>(trustedtime::trustedNow()), latest + 1);
+  return latest;
+}
+
+void RecentBooksStore::touch(const std::string& path) {
+  auto it =
+      std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
+  if (it == recentBooks.end()) return;
+  it->opened = stamp();
+  std::rotate(recentBooks.begin(), it, it + 1);
+  saveToFile();
+}
+
+bool RecentBooksStore::openedElsewhere(const std::string& path, const uint32_t at) {
+  auto it =
+      std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
+  if (it == recentBooks.end() || at <= it->opened) return false;
+  it->opened = at;
+  latest = std::max(latest, at);
+  std::stable_sort(recentBooks.begin(), recentBooks.end(),
+                   [](const RecentBook& a, const RecentBook& b) { return a.opened > b.opened; });
+  saveToFile();
+  return true;
+}
+
+bool RecentBooksStore::isNews(const std::string& path, const uint32_t at) const {
+  return at > latest && std::none_of(recentBooks.begin(), recentBooks.end(),
+                                     [&](const RecentBook& book) { return book.path == path; });
+}
+
+void RecentBooksStore::addElsewhere(const RecentBook& book) {
+  latest = std::max(latest, book.opened);
+  recentBooks.insert(recentBooks.begin(), book);
+  if (recentBooks.size() > MAX_RECENT_BOOKS) recentBooks.resize(MAX_RECENT_BOOKS);
+  saveToFile();
 }
 
 void RecentBooksStore::addBook(const std::string& path, const std::string& title, const std::string& author,
@@ -43,6 +88,8 @@ void RecentBooksStore::addBook(const std::string& path, const std::string& title
 
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
+  // Waking into the book that was left open is not opening it: another device may have opened one since.
+  const bool first = it == recentBooks.begin() && it != recentBooks.end() && it->opened;
   if (it != recentBooks.end()) {
     // Move the existing entry to the front instead of copying it. The reader calls this after its first
     // render, so fresh string buffers would land among reader allocations and outlive them, splitting the
@@ -53,11 +100,12 @@ void RecentBooksStore::addBook(const std::string& path, const std::string& title
     if (book.author != author) book.author = author;
     if (book.coverBmpPath != coverBmpPath) book.coverBmpPath = coverBmpPath;
   } else {
-    recentBooks.insert(recentBooks.begin(), {path, title, author, coverBmpPath});
+    recentBooks.insert(recentBooks.begin(), {path, title, author, coverBmpPath, 0});
     if (recentBooks.size() > MAX_RECENT_BOOKS) {
       recentBooks.resize(MAX_RECENT_BOOKS);
     }
   }
+  if (!first) recentBooks.front().opened = stamp();
 
   saveToFile();
 }
