@@ -42,6 +42,7 @@ constexpr const char* TOPS[] = {"Books", "read", "dictionaries"};
 struct Entry {
   uint32_t size = 0, modified = 0;
   std::string hash, synced;
+  bool clean = true;  // false: what was made from an older version of this file may still be there
 };
 struct Index {
   std::map<std::string, Entry> files;
@@ -202,7 +203,8 @@ Index loadIndex() {
     return index;
   }
   for (JsonPairConst p : doc["files"].as<JsonObjectConst>()) {
-    index.files[p.key().c_str()] = {p.value()["s"] | 0u, p.value()["m"] | 0u, p.value()["h"] | "", p.value()["y"] | ""};
+    index.files[p.key().c_str()] = {p.value()["s"] | 0u, p.value()["m"] | 0u, p.value()["h"] | "", p.value()["y"] | "",
+                                    p.value()["c"] | false};
   }
   for (JsonPairConst p : doc["deleted"].as<JsonObjectConst>()) index.deleted[p.key().c_str()] = p.value() | "";
   return index;
@@ -217,6 +219,7 @@ bool saveIndex(const Index& index) {
     o["m"] = e.modified;
     o["h"] = e.hash;
     o["y"] = e.synced;
+    o["c"] = e.clean;
   }
   const auto deleted = doc["deleted"].to<JsonObject>();
   for (const auto& [name, hash] : index.deleted) deleted[name] = hash;
@@ -287,6 +290,7 @@ bool collect(const std::string& dir, Index& index, Local& found, const std::func
       e.hash = hashFile("/" + path, stop);
       if (e.hash.empty()) return false;
       e.synced = known.synced;
+      e.clean = known.hash.empty() || (known.clean && known.hash == e.hash);
       index.filesMoved = true;
       known = e;
     }
@@ -321,14 +325,39 @@ int request(const Server& server, const char* method, const std::string& target,
   return http.aborted() ? 0 : status;
 }
 
-// The place in the book, its agreement with the sync service and the clippings stay; what was made from the old file
-// goes.
+// What a device made from the file itself: its text, layout and pictures. Reused whenever it exists, so left in place
+// it would show the old version. Everything else (place, sync agreement, clippings) is the reader's and stays.
+bool madeFromFile(const std::string_view name) {
+  return name == "book.bin" || name == "lexicon.bin" || name == "links.bin" || name.starts_with("css_rules.cache") ||
+         name.starts_with("img_") ||
+         (name.ends_with(".bmp") && (name.starts_with("cover") || name.starts_with("thumb_")));
+}
+
 void forgetOldVersion(const std::string& path) {
   const std::string cache = Epub(path, "/.crosspoint").getCachePath();
-  for (const char* name : {"/book.bin", "/lexicon.bin", "/links.bin", "/css_rules.cache"}) {
-    if (Storage.exists((cache + name).c_str())) Storage.remove((cache + name).c_str());
+  for (const char* dir : {"/sections", "/html"}) {
+    if (Storage.exists((cache + dir).c_str())) Storage.removeDir((cache + dir).c_str());
   }
-  if (Storage.exists((cache + "/sections").c_str())) Storage.removeDir((cache + "/sections").c_str());
+  // A book can have hundreds of pictures: a few names at a time, and never while the folder is being read.
+  constexpr size_t BATCH = 16;
+  std::vector<std::string> names;
+  do {
+    names.clear();
+    {
+      HalFile folder = Storage.open(cache.c_str());
+      if (!folder || !folder.isDirectory()) return;
+      char name[64];
+      while (names.size() < BATCH) {
+        HalFile file = folder.openNextFile();
+        if (!file) break;
+        file.getName(name, sizeof(name));
+        if (!file.isDirectory() && madeFromFile(name)) names.push_back(name);
+      }
+    }
+    for (const auto& name : names) {
+      if (!Storage.remove((cache + "/" + name).c_str())) return;
+    }
+  } while (names.size() == BATCH);
 }
 
 void dropDictionaryIndex(const std::string& path) {
@@ -483,6 +512,13 @@ void run(const std::function<bool()>& stop, Opened& opened) {
   if (whole && std::erase_if(index.files, [&](const auto& e) { return !local.count(e.first); }))
     index.filesMoved = true;
   if (index.filesMoved) library::markLibraryIndexDirty();
+  for (auto& [name, e] : index.files) {  // replaced by a cable, or by a release that left the old text and cover behind
+    if (e.clean || stop()) continue;
+    e.clean = name.rfind("dictionaries/", 0) == 0 || unlessOpen(name, [&] {
+                forgetOldVersion("/" + name);
+                return true;
+              });
+  }
   saveIndex(index);
   if (!whole) return;
 
