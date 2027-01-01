@@ -108,6 +108,9 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
         break;
     }
   }
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  if (gpio.wasLightKeyTapped()) homeAction = HomeButtonAction::ToggleFrontlight;
+#endif
   if (deferHomeButtonAction) {
     deferredPowerSleepFrame = deferredPowerSleepFrame || powerSleepFrame;
   } else {
@@ -437,7 +440,12 @@ bool MappedInputManager::wasHomeGesture() const {
   return gpio.hasHomeKey() ? homeAction == HomeButtonAction::Home : wasBottomEdgeUpSwipe();
 }
 
-bool MappedInputManager::wasLightPanelGesture() const { return wasTopEdgeDownSwipe(); }
+bool MappedInputManager::wasLightPanelGesture() const {
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  if (gpio.wasLightKeyHeld()) return true;
+#endif
+  return wasTopEdgeDownSwipe();
+}
 
 #if FREEINK_CAP_TOUCH
 bool MappedInputManager::wasPowerConfirmClick() const {

@@ -2398,7 +2398,12 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   const auto tDisplay = millis();
 
   if (tiledGrayscale) {
+#ifdef CROSSPOINT_KINDLE_NATIVE
+    // Memory is plentiful: one strip draws the page once per plane instead of eight times.
+    constexpr int STRIP_ROWS = HalDisplay::DISPLAY_HEIGHT;
+#else
     constexpr int STRIP_ROWS = 80;
+#endif
     const int gh = renderer.getDisplayHeight();
     const int gwBytes = renderer.getDisplayWidthBytes();
     const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;

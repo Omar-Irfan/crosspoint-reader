@@ -690,6 +690,13 @@ void setup() {
   // user's saved choice (either style) still wins.
   if (gpio.hasTouch()) {
     SETTINGS.readerMenuStyle = CrossPointSettings::READER_MENU_TOOLBAR;
+#ifdef CROSSPOINT_KINDLE_NATIVE
+    // Kindle readers expect a tap at the side of the page to turn it.
+    SETTINGS.pageTurnGesture = CrossPointSettings::TAP_AND_SWIPE;
+    SETTINGS.previousPageGesture = CrossPointSettings::TAP_AND_SWIPE;
+    // Light has a button of its own, so Home need not wait for a second tap.
+    SETTINGS.homeButtonDoubleTapAction = static_cast<uint8_t>(HomeButtonAction::Ignore);
+#endif
   }
   SETTINGS.loadFromFile();
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy

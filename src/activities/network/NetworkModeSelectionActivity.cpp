@@ -40,6 +40,9 @@ NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer
   // buildScreen() call.
   for (const ModeRow& row : MODE_ROWS) {
     if (row.mode == NetworkMode::OPDS_BROWSER && opdsOnHome) continue;
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+    if (row.mode == NetworkMode::CREATE_HOTSPOT) continue;  // the Kindle's Wi-Fi only joins networks
+#endif
     fui::ListItem item;
     item.label = I18N.get(row.label);
     item.subtitle = I18N.get(row.desc);

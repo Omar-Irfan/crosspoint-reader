@@ -326,6 +326,15 @@ void WifiSelectionActivity::selectNetwork(const int index) {
   enteredPassword.clear();
   autoConnecting = false;
 
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  // The Kindle remembers this network and its password itself.
+  if (kindle_wifi::known(selectedSSID.c_str())) {
+    usedSavedPassword = true;
+    attemptConnection();
+    return;
+  }
+#endif
+
   // Check if we have saved credentials for this network
   const auto savedCred = WIFI_STORE.findCredential(selectedSSID);
   if (savedCred && !savedCred->password.empty()) {

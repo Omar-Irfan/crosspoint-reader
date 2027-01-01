@@ -1,6 +1,8 @@
 #include "UpdateGuard.h"
 
-#ifdef SIMULATOR
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+// kindle_ota.cpp, with the rest of the Kindle updater.
+#elif defined(SIMULATOR)
 
 namespace update_guard {
 void onBoot() {}

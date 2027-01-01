@@ -22,7 +22,7 @@
 #include "KOReaderDocumentId.h"
 #include "ProgressMapper.h"
 #include "ReadingTimeSync.h"
-#if !defined(SIMULATOR)
+#if !defined(SIMULATOR) || defined(CROSSPOINT_KINDLE_NATIVE)
 #include "OtaUpdater.h"
 #endif
 #include "RecentBooksStore.h"
@@ -89,7 +89,7 @@ std::atomic<bool> updateWaiting{false};
 booksync::Opened opened;     // written by the sync task, read once it has ended
 bool openedWaiting = false;  // a sync ran since applyOpened()
 
-#if !defined(SIMULATOR)
+#if !defined(SIMULATOR) || defined(CROSSPOINT_KINDLE_NATIVE)
 bool stopRequested() { return cancelled; }
 
 void runUpdate() {
@@ -130,8 +130,26 @@ void addUnique(std::vector<std::string>& list, const std::string& path) {
   if (list.size() > MAX_BOOKS) list.erase(list.begin());
 }
 
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+// The Kindle joined its network itself, so the reader never saved one. Note its name (the
+// password stays with the Kindle), so a wake with the Wi-Fi still off knows what to wait for.
+void adoptNetwork() {
+  static bool done = false;
+  if (done) return;
+  const std::string ssid = WiFi.SSID().c_str();
+  if (ssid.empty()) return;
+  done = true;
+  WIFI_STORE.loadFromFile();
+  if (!WIFI_STORE.hasSavedCredential(ssid)) WIFI_STORE.addCredential(ssid, "");
+  if (WIFI_STORE.getLastConnectedSsid() != ssid) WIFI_STORE.setLastConnectedSsid(ssid);
+}
+#endif
+
 bool prepareWifi() {
   if (WiFi.status() == WL_CONNECTED) {
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+    adoptNetwork();
+#endif
     job.ssid.clear();
     return true;
   }
@@ -195,6 +213,8 @@ void runJob() {
 #if !defined(SIMULATOR)
     // The RTC is only set by hand otherwise, so a clock that came wrong stays wrong.
     if (!cancelled && job.checkUpdate && trustedtime::syncNow(3000)) clockSynced = true;
+#endif
+#if !defined(SIMULATOR) || defined(CROSSPOINT_KINDLE_NATIVE)
     if (!cancelled) runUpdate();
 #endif
   }
@@ -460,19 +480,28 @@ bool readingTimeArrivedAtSleep() { return sleepReadingTimeArrived; }
 bool sendBeforeSleep(GfxRenderer& renderer) {
   sleepReadingTimeArrived = false;
   stop();
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  // An update needs no account, so it must not wait for one.
+  if (!enabled() && !updateWaiting) return true;
+  const bool places = enabled();
+#else
   if (!enabled()) return true;
-  auto books = loadPending();
+  constexpr bool places = true;
+#endif
+  auto books = places ? loadPending() : std::vector<std::string>{};
   const size_t previouslyPending = books.size();
-  for (const auto& path : openedBooks) addUnique(books, path);
+  for (const auto& path : openedBooks) {
+    if (places) addUnique(books, path);
+  }
   openedBooks.clear();
   // Books read before signing in (or before this device synced at all) were never queued:
   // offer every recent book; prepareSend skips the ones the server already agrees with.
   // The last one read goes last, so the server times keep the order.
   const auto& recent = RECENT_BOOKS.getBooks();
-  for (auto it = recent.rbegin(); it != recent.rend(); ++it) addUnique(books, it->path);
+  for (auto it = recent.rbegin(); places && it != recent.rend(); ++it) addUnique(books, it->path);
   job = Job{};
   // Fetch too: another device may have read since this one woke.
-  job.readingTime = readingtimesync::prepare(true);
+  if (places) job.readingTime = readingtimesync::prepare(true);
   for (const auto& path : books) {
     if (auto send = prepareSend(path, renderer)) job.sends.push_back(std::move(*send));
   }
