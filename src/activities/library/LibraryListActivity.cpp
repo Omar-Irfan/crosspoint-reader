@@ -26,6 +26,7 @@
 #include "components/icons/search32.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 
@@ -975,7 +976,7 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
   // Same battery/clock band as every GUI.drawHeader screen; the header
   // heights are unified across themes, so the buttons derive from the band.
   GUI.applyHeaderStatus(renderer, header);
-  if (mappedInput.hasTouch()) {
+  if (touchFirst()) {
     header.leadingIcon = fui::bitmapFromIcon(icon_header_back_32);
     header.leadingAction = ACTION_BACK;
   }
@@ -984,7 +985,7 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
     // rebuild through the row options menu.
     header.trailingIcon = fui::bitmapFromIcon(icon_search_32);
     header.trailingAction = ACTION_SEARCH;
-    if (mappedInput.hasTouch()) {
+    if (touchFirst()) {
       header.trailingAdjacentIcon = fui::bitmapFromIcon(icon_refresh_cw_32);
       header.trailingAdjacentAction = ACTION_REBUILD;
     }
@@ -1058,7 +1059,7 @@ const char* LibraryListActivity::headerTitle() const {
 }
 
 void LibraryListActivity::drawHoldHelp() const {
-  if (mappedInput.hasTouch() || groupsCollapsed) return;
+  if (touchFirst() || groupsCollapsed) return;
   const char* help = nullptr;
   if (tabsFocused() && !degraded)
     help = tr(STR_LIBRARY_HOLD_SORT);

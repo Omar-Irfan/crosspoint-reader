@@ -28,6 +28,7 @@
 #include "util/EntryLayout.h"
 #include "util/WordSelectionInput.h"
 #include "vocabulary/VocabularyStore.h"
+#include "util/TouchFirst.h"
 
 using Input = WordSelectionInput;
 
@@ -98,10 +99,13 @@ void ClipSelectionActivity::onEnter() {
       cancel();
       return;
     }
-    selected = rangeStart = hit;
-    ignoreInitialTouch = true;
+    selected = hit;
+    if (touchFirst()) {
+      rangeStart = hit;
+      ignoreInitialTouch = true;
+    }
   }
-  if (mode != Mode::Clip && lookupAvailable && !mappedInput.hasTouch()) {
+  if (mode != Mode::Clip && lookupAvailable && !touchFirst()) {
     peekEnabled = true;
     peekDictReady = peekDict.open(SETTINGS.dictionaryName);
     if (peekDictReady && peekDict.needsIndex()) peekDictReady = peekDict.buildIndex();
@@ -961,12 +965,33 @@ void ClipSelectionActivity::loopButtons() {
   pendingButtonCount -= processed;
 }
 
+// A tap moves the word cursor; a tap on the word under it is Confirm.
+bool ClipSelectionActivity::handleCursorTouch() {
+  if (actionPopup.isActive()) {
+    RenderLock lock;
+    return actionPopup.handleInput(mappedInput, [this] { requestUpdate(); });
+  }
+  int x = 0;
+  int y = 0;
+  if (!mappedInput.wasScreenTapped(x, y)) return false;
+  RenderLock lock;
+  const int hit = wordAt(x - textXOffset(), y);
+  if (hit < 0) return true;
+  if (hit == selected) {
+    handleButtons(Input::INPUT_CONFIRM);
+  } else {
+    selectIndex(hit);
+  }
+  return true;
+}
+
 void ClipSelectionActivity::loop() {
   if (wordCount == 0 && !actionPopup.isActive()) {
     cancel();
     return;
   }
-  if (!mappedInput.hasTouch()) {
+  if (!touchFirst()) {
+    if (mappedInput.hasTouch() && handleCursorTouch()) return;
     loopButtons();
     return;
   }
@@ -1191,7 +1216,7 @@ Rect ClipSelectionActivity::actionRect() const {
 }
 
 int ClipSelectionActivity::textOffset() const {
-  if (!mappedInput.hasTouch() && wordCount) {
+  if (!touchFirst() && wordCount) {
     const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
     const WordBox& cursor = words[selected];
     return selectionGeometry::keepVisible(cursor.y, cursor.height, safe.y, safe.height);
@@ -1200,7 +1225,7 @@ int ClipSelectionActivity::textOffset() const {
 }
 
 int ClipSelectionActivity::textXOffset() const {
-  if (mappedInput.hasTouch() || !wordCount) return 0;
+  if (touchFirst() || !wordCount) return 0;
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const WordBox& cursor = words[selected];
   return selectionGeometry::keepVisible(cursor.x, cursor.width, safe.x, safe.width);
@@ -1218,7 +1243,7 @@ void ClipSelectionActivity::ditherGapBetween(const WordBox& a, const WordBox& b,
 }
 
 bool ClipSelectionActivity::renderIncremental() {
-  if (actionPopup.isActive() || mappedInput.hasTouch()) return false;
+  if (actionPopup.isActive() || touchFirst()) return false;
   if (lastRenderedPageOffset < 0 || lastRenderedPageOffset != currentPageOffset) return false;
   const int offset = textOffset();
   const int offsetX = textXOffset();
@@ -1322,7 +1347,7 @@ void ClipSelectionActivity::drawSelection() const {
     }
     previous = &word;
   }
-  if (rangeStart >= 0 && mappedInput.hasTouch()) {
+  if (rangeStart >= 0 && touchFirst()) {
     if (words[first].pageOffset == currentPageOffset)
       GUI.drawSelectionHandle(renderer, handleRect(first, true), !words[first].isRtl);
     if (words[last].pageOffset == currentPageOffset)

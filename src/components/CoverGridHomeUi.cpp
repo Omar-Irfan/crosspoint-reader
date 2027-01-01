@@ -17,6 +17,7 @@
 #include "icons/settings2.h"
 #include "icons/transfer.h"
 #include "util/BookProgress.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 namespace {
@@ -229,7 +230,7 @@ void CoverGridHomeUi::drawCurrent(UiScreen& screen, fui::Rect rect, const int co
   };
   fui::bookCard(screen.frame(), rect, card);
 
-  if (selected == 0 && !BoardConfig::hasTouch()) {
+  if (selected == 0 && !touchFirst()) {
     // Button boards only: a vertical accent bar left of the card, cover-height
     // and vertically centered on it, marks the featured card as the button
     // cursor without framing the cover. Touch boards tap directly and need no

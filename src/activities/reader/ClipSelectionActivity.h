@@ -87,6 +87,7 @@ class ClipSelectionActivity final : public Activity {
   void moveToPage(int pageOffset);
   void confirmSelection(ClippingResult::Action action = ClippingResult::Action::Clip);
   void loopButtons();
+  bool handleCursorTouch();
   bool handleButtons(uint8_t buttons);
   Rect handleRect(int index, bool start) const;
   Rect actionRect() const;

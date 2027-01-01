@@ -63,6 +63,7 @@
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/ScreenshotUtil.h"
+#include "util/TouchFirst.h"
 
 namespace {
 // The X4 Pro and X4 Classic carry the X4's panel but sit outside isXteinkDevice()
@@ -364,7 +365,7 @@ void EpubReaderActivity::openReaderMenu() {
     overlay = Overlay::Toolbar;
     focusedTool = 0;
     panelHoldJumped = false;
-    panelCursorShown = !mappedInput.hasTouch();
+    panelCursorShown = !touchFirst();
     if (!toolbarUi) toolbarUi = std::make_unique<ReaderToolbarUi>(renderer);
     toolbarUi->begin();
     discardOverlayPage();
@@ -676,7 +677,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       }
       lookupReturnSelection = lookupReturnSelectionFor(clipping);
       startActivityForResult(std::move(lookup), [this](const ActivityResult& result) {
-        if (!result.isCancelled && !mappedInput.hasTouch()) {
+        if (!result.isCancelled && !touchFirst()) {
           pendingLookupSelection = lookupReturnSelection;
           openDictionaryWordSelect();
         }
@@ -1408,7 +1409,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
 
 unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
   // The setting is hidden on these boards, so a stale stored value must not act.
-  if (BoardConfig::hasTouch()) return 0;
+  if (touchFirst()) return 0;
   switch (SETTINGS.longPressMenuFunction) {
     case CrossPointSettings::LP_MENU_BOOKMARK:
     case CrossPointSettings::LP_MENU_DICTIONARY:
@@ -2858,7 +2859,7 @@ void EpubReaderActivity::openOverlay(Overlay target) {
   if (!toolbarUi) toolbarUi = std::make_unique<ReaderToolbarUi>(renderer);
   if (previous == Overlay::None) toolbarUi->begin();
   // Buttons show a cursor from the start; touch boards only once a button moves it.
-  panelCursorShown = !mappedInput.hasTouch();
+  panelCursorShown = !touchFirst();
   switch (target) {
     case Overlay::Toolbar:
       focusedTool = 0;
@@ -2972,7 +2973,7 @@ void EpubReaderActivity::renderOverlay() {
 
   // Panels (Contents / Text / More): a bottom sheet over the page.
   model.panel = true;
-  if (!mappedInput.hasTouch()) {
+  if (!touchFirst()) {
     model.denseRows = true;
   }
   // Tap-first: the cursor is only drawn once a button has moved it, so a

@@ -13,6 +13,7 @@
 #include "components/UiAppHelpers.h"
 #endif
 #include "fontIds.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 
@@ -74,7 +75,7 @@ void UiListActivity::configureSwipeDelete(UiScreen& screen, fui::ListProps& prop
 }
 
 bool UiListActivity::handleSwipeDeleteInput() {
-  if (!mappedInput.hasTouch()) return false;
+  if (!touchFirst()) return false;
   const int openRow = revealedIndex.load();
   if (openRow >= 0) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||

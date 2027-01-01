@@ -29,6 +29,7 @@ struct UiSliderDialogSpec {
   freeink::ui::ActionId sliderAction = 0;
   freeink::ui::ActionId stepAction = 0;  // dispatched with value -1 / +1
   freeink::ui::ActionId okAction = 0;
+  const char* okLabel = nullptr;  // "Confirm" when null
   // Absorbs taps on the dialog body (needs no handler); the activity treats
   // an unrouted release with real coordinates as tap-outside = cancel.
   freeink::ui::ActionId chromeAction = 0;
@@ -69,7 +70,7 @@ inline void buildSliderDialogScreen(UiAppHost::UiScreen& screen, freeink::ui::Gf
   options[1].label = "+";
   options[1].action = spec.stepAction;
   options[1].value = +1;
-  options[2].label = tr(STR_CONFIRM);
+  options[2].label = spec.okLabel ? spec.okLabel : tr(STR_CONFIRM);
   options[2].action = spec.okAction;
 
   static fui::OptionDialogProps props;

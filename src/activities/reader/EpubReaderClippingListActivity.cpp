@@ -14,6 +14,7 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 
@@ -186,7 +187,7 @@ void EpubReaderClippingListActivity::buildScreen(UiScreen& screen) {
     return;
   }
 
-  if (!mappedInput.hasTouch()) {
+  if (!touchFirst()) {
     const int helpHeight = renderer.getLineHeight(UI_10_FONT_ID);
     const fui::Rect band = screen.takeBottom(static_cast<int16_t>(helpHeight + metrics.verticalSpacing));
     GUI.drawHelpText(renderer, Rect{band.x, band.y + metrics.verticalSpacing, band.width, helpHeight},

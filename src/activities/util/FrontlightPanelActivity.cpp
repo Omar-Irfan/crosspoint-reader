@@ -15,10 +15,12 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
+#include "components/UiSliderDialog.h"
 #include "components/icons/customListIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readerToolbarIcons.h"
 #include "util/SlideSwitch.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 
@@ -29,6 +31,7 @@ constexpr fui::ActionId ACTION_TOGGLE = 3;
 constexpr fui::ActionId ACTION_BRIGHTNESS_STEP = 4;
 constexpr fui::ActionId ACTION_WARMTH_STEP = 5;
 constexpr fui::ActionId ACTION_TILE = 6;  // value = tile index
+constexpr fui::ActionId ACTION_CHROME = 7;  // taps on the dialog body
 
 // iOS-style geometry. The panel is a card hanging from the top of the screen:
 // a grabber, full-width slider pills, then a row of quick-setting icons. The chrome
@@ -41,7 +44,11 @@ constexpr int16_t kQuickControlSize = kSliderRowHeight;
 constexpr int16_t kQuickIconSize = 32;
 // One percent per press, on the -/+ buttons and on the physical Left/Right keys
 // alike (both repeat while held), so a level can be set exactly.
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+constexpr int BRIGHTNESS_STEP = 5;  // the Kindle light has 24 levels, so 1% often changes nothing
+#else
 constexpr int BRIGHTNESS_STEP = 1;
+#endif
 // The dimmest setting is 1%, not 0: turning the light off is what the lamp
 // button next to the slider is for, so a 0% "on" level would only be a second,
 // worse way to reach the same place.
@@ -132,7 +139,7 @@ void FrontlightPanelActivity::onToggleEvent(const fui::ActionEvent&, void* user)
 }
 
 void FrontlightPanelActivity::onBrightnessStepEvent(const fui::ActionEvent& event, void* user) {
-  static_cast<FrontlightPanelActivity*>(user)->adjustBrightness(event.value);
+  static_cast<FrontlightPanelActivity*>(user)->adjustBrightness(event.value < 0 ? -BRIGHTNESS_STEP : BRIGHTNESS_STEP);
 }
 
 void FrontlightPanelActivity::onWarmthStepEvent(const fui::ActionEvent& event, void* user) {
@@ -197,6 +204,9 @@ void FrontlightPanelActivity::runTile(const int idx) {
 
 void FrontlightPanelActivity::adjustBrightness(const int delta) {
   int next = static_cast<int>(brightness) + delta;
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  next = (delta > 0 ? next : next + BRIGHTNESS_STEP - 1) / BRIGHTNESS_STEP * BRIGHTNESS_STEP;
+#endif
   if (next < MIN_BRIGHTNESS) next = MIN_BRIGHTNESS;
   if (next > 100) next = 100;
   if (next == brightness) return;
@@ -235,6 +245,12 @@ bool FrontlightPanelActivity::handleHomeGesture() {
 }
 
 void FrontlightPanelActivity::loop() {
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  if (mappedInput.wasLightPanelGesture()) {  // the Light button also closes it
+    close();
+    return;
+  }
+#endif
   const auto touch = routeTouch(mappedInput, false, /*routeHeld=*/true);
   if (touch.routed) {
     if (app.invalidated()) requestUpdate();
@@ -261,7 +277,7 @@ void FrontlightPanelActivity::loop() {
   if (draggingSlider) {
     if (!touch.snap.touchHeld) {
       draggingSlider = false;
-      cleanRefreshPending = true;
+      cleanRefreshPending = touchFirst();  // the dialog is too small to need it
       requestUpdate();
     }
     return;
@@ -301,7 +317,7 @@ int FrontlightPanelActivity::computePanelBottom() const {
   }
   // Icons are touch targets, so a buttons-only board gets no row and the
   // sheet is exactly the frontlight controls.
-  if (mappedInput.hasTouch()) y += kQuickControlSize;
+  if (touchFirst()) y += kQuickControlSize;
   // The sheet's grabber band: content margin + grabber + air to the edge.
   // buildPanelScreen() feeds the same theme spacings into SheetProps.
   y += 2 * (tokens.spaceLg + tokens.spaceMd) + kGrabberHeight;
@@ -348,6 +364,25 @@ void FrontlightPanelActivity::addSliderRow(UiScreen& screen, const char* label, 
 }
 
 void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  // The Light button opens brightness alone, as the same dialog the reader's other sliders use.
+  char readout[8];
+  snprintf(readout, sizeof(readout), "%u%%", static_cast<unsigned>(brightness));
+  UiSliderDialogSpec spec;
+  spec.title = tr(STR_BRIGHTNESS);
+  spec.readout = lightOn ? readout : tr(STR_STATE_OFF);
+  spec.value = lightOn ? brightness : 0;
+  spec.max = 100;
+  spec.minLabel = "1%";
+  spec.maxLabel = "100%";
+  spec.sliderAction = ACTION_BRIGHTNESS;
+  spec.stepAction = ACTION_BRIGHTNESS_STEP;
+  spec.okAction = ACTION_TOGGLE;
+  spec.okLabel = lightOn ? tr(STR_STATE_OFF) : tr(STR_STATE_ON);
+  spec.chromeAction = ACTION_CHROME;
+  buildSliderDialogScreen(screen, uiTarget, mappedInput, spec);
+  return;
+#endif
   const auto& theme = screen.theme();
 
   // Sheet chrome first: the card body, the 2px rule along its bottom edge, and
@@ -386,7 +421,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
   }
 
   // Match the reader toolbar's equal icon slots; the full slot is the touch target.
-  if (mappedInput.hasTouch()) {
+  if (touchFirst()) {
     const int tileCount = bleturner::status().compiledIn ? kTileCount : kTileCount - 1;
     const fui::BitmapRef icons[kTileCount] = {
         fui::bitmapFromIcon(icon_moon_32), fui::bitmapFromIcon(icon_refresh_cw_32),
@@ -436,7 +471,11 @@ void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
 }
 
 void FrontlightPanelActivity::render(RenderLock&&) {
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  panelBottom = 1;  // any tap the dialog does not take is outside it
+#else
   panelBottom = computePanelBottom();
+#endif
 
   // fui::sheet draws the card body, its bottom rule, and the grabber during
   // renderUi(); the battery band at the card's top is part of the screen build.

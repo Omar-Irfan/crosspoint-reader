@@ -11,6 +11,7 @@
 #include "CrossPointSettings.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
+#include "util/TouchFirst.h"
 
 namespace fui = freeink::ui;
 
@@ -108,9 +109,6 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
         break;
     }
   }
-#if defined(CROSSPOINT_KINDLE_NATIVE)
-  if (gpio.wasLightKeyTapped()) homeAction = HomeButtonAction::ToggleFrontlight;
-#endif
   if (deferHomeButtonAction) {
     deferredPowerSleepFrame = deferredPowerSleepFrame || powerSleepFrame;
   } else {
@@ -134,7 +132,7 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
 
 bool MappedInputManager::isNavDirectionSwapped() const {
   const auto orientation = renderer.getOrientation();
-  return (gpio.hasTouch() || SETTINGS.frontButtonFollowOrientation) &&
+  return (touchFirst() || SETTINGS.frontButtonFollowOrientation) &&
          (orientation == GfxRenderer::PortraitInverted || orientation == GfxRenderer::LandscapeCounterClockwise);
 }
 
@@ -397,6 +395,7 @@ MappedInputManager::SwipeDir MappedInputManager::wasSwipe(int* startX, int* star
 // SDK; only the MEANING of each edge — back, menu, home, light panel, and the
 // home-key remap — is decided here.
 bool MappedInputManager::wasEdgeSwipe(const freeink::ui::ScreenEdge edge) const {
+  if (!touchFirst()) return false;  // those boards have buttons for what the edges do
   int sx = 0;
   int sy = 0;
   int ex = 0;
@@ -442,9 +441,10 @@ bool MappedInputManager::wasHomeGesture() const {
 
 bool MappedInputManager::wasLightPanelGesture() const {
 #if defined(CROSSPOINT_KINDLE_NATIVE)
-  if (gpio.wasLightKeyHeld()) return true;
-#endif
+  return gpio.wasLightKeyPressed();
+#else
   return wasTopEdgeDownSwipe();
+#endif
 }
 
 #if FREEINK_CAP_TOUCH
