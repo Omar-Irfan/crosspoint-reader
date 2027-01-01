@@ -885,7 +885,10 @@ void EpubReaderActivity::loop() {
   if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.wasScreenLongPress(selectionX, selectionY)) {
     automaticPageTurnActive = false;
     pendingManualTurn = 0;
-    startClipSelection(selectionX, selectionY);
+    // Touch boards choose between look-up and clipping after the word; an X4 look-up starts as one.
+    const bool lookup = !touchFirst() && SETTINGS.dictionaryName[0] != '\0';
+    startClipSelection(selectionX, selectionY,
+                       lookup ? ClipSelectionActivity::Mode::Lookup : ClipSelectionActivity::Mode::Clip);
     return;
   }
 
