@@ -738,6 +738,12 @@ void SleepActivity::onEnter() {
     GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
   }
 
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  // Asleep, the picture covers the on-screen buttons as well. Waking starts over.
+  display.useWholeGlass();
+  renderer.panelResized();
+#endif
+
   // Every mode below replaces the whole screen. One clean straight to the new
   // image leaves the old screen visible, so clean to white first (BLANK is that clean).
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::BLANK) {

@@ -167,6 +167,17 @@ void GfxRenderer::ensureSdCardFontReady(const int fontId, const char* const* seg
   // and the page is batch-warmed by the render scan (see the other overload).
 }
 
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+void GfxRenderer::panelResized() {
+  freeBwBufferChunks();
+  panelWidth = display.getDisplayWidth();
+  panelHeight = display.getDisplayHeight();
+  panelWidthBytes = display.getDisplayWidthBytes();
+  frameBufferSize = display.getBufferSize();
+  bwBufferChunks.assign((frameBufferSize + BW_BUFFER_CHUNK_SIZE - 1) / BW_BUFFER_CHUNK_SIZE, nullptr);
+}
+#endif
+
 void GfxRenderer::begin() {
   frameBuffer = display.getFrameBuffer();
   if (!frameBuffer) {

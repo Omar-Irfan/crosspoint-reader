@@ -147,6 +147,9 @@ class GfxRenderer {
 
   // Setup
   void begin();  // must be called right after display.begin()
+#if defined(CROSSPOINT_KINDLE_NATIVE)
+  void panelResized();  // the display changed its size: draw at the new one
+#endif
   void insertFont(int fontId, EpdFontFamily font);
   // Clears both the flash-font map and any SD-font registration for fontId.
   // Coupled to avoid dangling SdCardFont* in sdCardFonts_ when callers free

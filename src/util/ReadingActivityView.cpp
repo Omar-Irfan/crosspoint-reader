@@ -255,11 +255,7 @@ constexpr const char* MONTHS_CAPS[] = {"JANUARY", "FEBRUARY", "MARCH",     "APRI
 constexpr const char* MONTHS_SHORT_CAPS[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                              "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 constexpr const char* EN_DASH = "\xE2\x80\x93";
-#if defined(CROSSPOINT_KINDLE_NATIVE)
-constexpr int CALENDAR_WEEKS = 5;  // the page is shorter; five rows keep the X4's row height
-#else
 constexpr int CALENDAR_WEEKS = 6;
-#endif
 
 // "25m", "1h35", or whole hours ("10h") from ten hours up, to fit a calendar cell.
 void formatCellMinutes(const uint32_t seconds, char* buf, const size_t size) {
